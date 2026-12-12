@@ -1,0 +1,93 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2025-CU10-ubuntu-24.04
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Ephemeral-Test-Only!52"
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Ephemeral-Test-Only!52' -Q 'SELECT 1' -b"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check && npm run lint && npm run format:check
+      - run: npm test
+      - run: npm run build && npm run build:api
+      - run: npm ci --prefix dist/api --omit=dev --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: Verify browser and SQL migrations against disposable SQL Server
+        env:
+          TEST_SQL_CONNECTION_STRING: "Server=127.0.0.1,1433;Database=orbitaltest;User Id=sa;Password=Ephemeral-Test-Only!52;Encrypt=true;TrustServerCertificate=true"
+        run: |
+          node --input-type=module <<'JS'
+          import sql from "mssql";
+          const pool = await sql.connect(process.env.TEST_SQL_CONNECTION_STRING.replace("orbitaltest","master"));
+          await pool.request().query("CREATE DATABASE orbitaltest");
+          await pool.close();
+          JS
+          export FLYWAY_NETWORK=host
+          export FLYWAY_URL='jdbc:sqlserver://127.0.0.1:1433;databaseName=orbitaltest;encrypt=true;trustServerCertificate=true'
+          export FLYWAY_USER=sa FLYWAY_PASSWORD='Ephemeral-Test-Only!52'
+          npm run migrate
+          node scripts/flyway.mjs validate
+          npm run migrate
+          npm test
+          node --input-type=module <<'JS'
+          import sql from "mssql";
+          const pool = await sql.connect(process.env.TEST_SQL_CONNECTION_STRING);
+          await pool.request().batch(`
+            CREATE LOGIN orbital_runtime WITH PASSWORD='Runtime-Test-Only!52';
+            CREATE USER orbital_runtime FOR LOGIN orbital_runtime;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::orbital TO orbital_runtime;
+            DENY INSERT, UPDATE, DELETE ON OBJECT::orbital.flyway_schema_history TO orbital_runtime;
+          `);
+          await pool.close();
+          JS
+          export TEST_SQL_CONNECTION_STRING="Server=127.0.0.1,1433;Database=orbitaltest;User Id=orbital_runtime;Password=Runtime-Test-Only!52;Encrypt=true;TrustServerCertificate=true"
+
+          npm run e2e
+      - name: Compile templates with offline fixture parameters
+        env:
+          GAME_APP: orbital-test
+          SQL_RESOURCE_GROUP: existing
+          SQL_SERVER: example
+          SQL_DATABASE: game
+          SQL_USER: gameuser
+          SQL_PASSWORD: dummy-test-only
+        run: |
+          az bicep build --file infrastructure/azure/main.bicep --stdout >/dev/null
+          az bicep build-params --file infrastructure/azure/environment.bicepparam --stdout >/dev/null
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Smoke test the managed runtime and package both outputs
+        run: |
+          node scripts/check-api.mjs
+          test -f dist/web/index.html
+          test -f dist/web/staticwebapp.config.json
+          test ! -e dist/web/audio-review
+          test ! -e dist/web/audio-review.html
+          if find dist/web -iname 'img_41*' -o -iname '*.mp4' | grep -q .; then exit 1; fi
+          tar -czf game.tar.gz -C dist web api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-${{ github.sha }}
+          path: game.tar.gz
+          retention-days: 3

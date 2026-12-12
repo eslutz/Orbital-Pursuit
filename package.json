@@ -1,0 +1,54 @@
+{
+  "name": "orbital-pursuit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "dev": "vite --host localhost",
+    "api": "tsx apps/api/server.ts",
+    "start": "tsx apps/api/server.ts",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "vitest run --includeTaskLocation",
+    "migrate": "node scripts/flyway.mjs migrate",
+    "e2e": "playwright test",
+    "format": "prettier --write apps packages tests vite.config.ts playwright.config.ts",
+    "lint": "eslint apps packages tests",
+    "format:check": "prettier --check apps packages tests vite.config.ts playwright.config.ts",
+    "build:api": "node scripts/build-api.mjs"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.17.1",
+    "@fastify/cookie": "^11",
+    "@fastify/rate-limit": "^10",
+    "@fastify/static": "^8",
+    "@simplewebauthn/server": "^13",
+    "fastify": "^5",
+    "mssql": "^12.8.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56",
+    "@types/mssql": "^12.3.2",
+    "@types/node": "^26",
+    "@types/three": "^0.180.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9",
+    "prettier": "^3.6",
+    "sharp": "^0.34",
+    "typescript": "^5.9",
+    "typescript-eslint": "^8",
+    "vite": "^7",
+    "vitest": "^4",
+    "@electric-sql/pglite": "^0.3.14",
+    "@fontsource/barlow": "^5",
+    "@fontsource/barlow-condensed": "^5",
+    "@fontsource/ibm-plex-mono": "^5",
+    "@simplewebauthn/browser": "^13",
+    "lucide": "^0.552.0",
+    "three": "^0.180.0",
+    "tsx": "^4"
+  }
+}

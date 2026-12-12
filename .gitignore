@@ -1,0 +1,24 @@
+node_modules/
+dist/
+.env*
+!.env.example
+audio-review/
+audio-review.html
+debug.log
+test-results/
+playwright-report/
+*.local
+*.log
+.tmp/
+.azure/
+*.zip
+artifacts/
+
+# Local design studies, recordings and generated review material
+/audio/
+/shutter.wav
+/console-studies.html
+/layout-*.png
+*.local.settings.json
+local.settings.json
+flyway.user.toml

@@ -1,0 +1,123 @@
+name: Azure
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Select a production operation
+        type: choice
+        required: true
+        default: preview
+        options: [preview, provision, bind-domain, database-info, database-migrate, release]
+permissions:
+  contents: read
+concurrency: orbital-production
+jobs:
+  validation:
+    uses: ./.github/workflows/verify.yml
+  azure:
+    needs: validation
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      GAME_APP: ${{ vars.GAME_APP }}
+      GAME_REGION: ${{ vars.GAME_REGION || 'eastus2' }}
+      PUBLIC_HOST: orbital.ericslutz.dev
+      SQL_RESOURCE_GROUP: ${{ vars.SQL_RESOURCE_GROUP }}
+      SQL_SERVER: ${{ vars.SQL_SERVER }}
+      SQL_DATABASE: ${{ vars.SQL_DATABASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Require existing free SQL database with overage billing disabled
+        run: |
+          set -euo pipefail
+          : "${GAME_APP:?}" "${SQL_RESOURCE_GROUP:?}" "${SQL_SERVER:?}" "${SQL_DATABASE:?}"
+          id=$(az sql db show -g "$SQL_RESOURCE_GROUP" -s "$SQL_SERVER" -n "$SQL_DATABASE" --query id -o tsv)
+          az rest --method get --url "https://management.azure.com${id}?api-version=2023-08-01" |
+            jq -e '.properties | .useFreeLimit == true and .freeLimitExhaustionBehavior == "AutoPause"'
+      - uses: actions/setup-node@v4
+        if: startsWith(inputs.operation, 'database-')
+        with:
+          node-version-file: .nvmrc
+      - name: Review or apply production migrations
+        if: startsWith(inputs.operation, 'database-')
+        env:
+          OPERATION: ${{ inputs.operation }}
+          FLYWAY_USER: ${{ vars.SQL_MIGRATION_USER }}
+          FLYWAY_PASSWORD: ${{ secrets.SQL_MIGRATION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ "$SQL_SERVER" =~ ^[a-z0-9-]+$ && "$SQL_DATABASE" =~ ^[a-zA-Z0-9_.-]+$ ]]
+          export FLYWAY_URL="jdbc:sqlserver://$SQL_SERVER.database.windows.net:1433;databaseName=$SQL_DATABASE;encrypt=true;trustServerCertificate=false"
+          node scripts/flyway.mjs info
+          if [ "$OPERATION" = database-migrate ]; then
+            npm run migrate
+            node scripts/flyway.mjs validate
+          fi
+      - name: Validate or provision Free hosting
+        if: contains(fromJSON('["preview","provision","bind-domain"]'), inputs.operation)
+        env:
+          OPERATION: ${{ inputs.operation }}
+          SQL_USER: ${{ vars.SQL_USER }}
+          SQL_PASSWORD: ${{ secrets.SQL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${SQL_USER:?}" "${SQL_PASSWORD:?}"
+          args=(--location "$GAME_REGION" --name "$GAME_APP-production" --parameters infrastructure/azure/environment.bicepparam)
+          az deployment sub validate "${args[@]}" -o none
+          if [ "$OPERATION" = preview ]; then
+            az deployment sub what-if "${args[@]}" --result-format ResourceIdOnly
+          else
+            target=$(az deployment sub create "${args[@]}" --query properties.outputs.appHost.value -o tsv)
+            echo "Cloudflare DNS only: $PUBLIC_HOST CNAME $target" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/download-artifact@v4
+        if: inputs.operation == 'release'
+        with:
+          name: game-${{ github.sha }}
+      - name: Verify Free SKU and obtain masked deployment credential
+        id: site
+        if: inputs.operation == 'release'
+        run: |
+          set -euo pipefail
+          args=(-g "$GAME_APP-production" -n "$GAME_APP")
+          site=$(az staticwebapp show "${args[@]}")
+          jq -e '.sku.name == "Free"' <<< "$site"
+          jq -e --arg host "$PUBLIC_HOST" '.customDomains | index($host) != null' <<< "$site"
+          az staticwebapp appsettings list "${args[@]}" --query properties -o json |
+            jq -e --arg db "$SQL_DATABASE" --arg server "$SQL_SERVER.database.windows.net" '.SQL_DATABASE == $db and .SQL_HOST == $server'
+          token=$(az staticwebapp secrets list "${args[@]}" --query properties.apiKey -o tsv)
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+          echo "host=$PUBLIC_HOST" >> "$GITHUB_OUTPUT"
+          mkdir verified
+          tar -xzf game.tar.gz -C verified
+      - uses: Azure/static-web-apps-deploy@v1
+        if: inputs.operation == 'release'
+        with:
+          action: upload
+          azure_static_web_apps_api_token: ${{ steps.site.outputs.token }}
+          app_location: verified/web
+          api_location: verified/api
+          output_location: ""
+          skip_app_build: true
+          skip_api_build: true
+          production_branch: main
+      - name: Check site and API without waking SQL
+        if: inputs.operation == 'release'
+        env:
+          HOST: ${{ steps.site.outputs.host }}
+        run: |
+          curl -fsS --retry 5 --retry-all-errors "https://$HOST/api/health" | jq -e '.ok'
+          curl -fsS "https://$HOST/" | grep -i orbital

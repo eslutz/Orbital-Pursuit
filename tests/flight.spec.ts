@@ -1,0 +1,301 @@
+import { test, expect } from "@playwright/test";
+import { winningReplay } from "../packages/simulation/winning-fixture";
+import { verifyReplay } from "../packages/simulation/index";
+
+test("sun and clock advance before movement in tutorials, live missions and retries", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.click("[data-a=start]");
+  const stationary = async () => {
+    await expect(page.locator("#launch")).toBeVisible();
+    const angle = await page.locator("#catsnow").textContent();
+    await expect(page.locator("#catsnow")).not.toHaveText(angle!);
+    await expect(page.locator("#time")).not.toHaveText("12h 00m");
+    await expect(page.locator("#rangenow")).toHaveText("106.2 km");
+    await expect(page.locator("#fuel")).toHaveText("300 m/s");
+    await expect(page.locator("#shots")).toContainText("0/10");
+  };
+  const exhaust = async () => {
+    for (let i = 0; i < 10; i++) await page.keyboard.press("Space");
+    await expect(page.locator("dialog")).toContainText("Exposures used");
+    await expect(page.locator("dialog")).toContainText(
+      "No campaign attempt used",
+    );
+    await expect(page.locator("#shots")).toContainText("10/10");
+  };
+  await stationary();
+  await page.keyboard.press("x");
+  await expect(page.locator("#rangenow")).not.toHaveText("106.2 km");
+  await exhaust();
+  await page.click("dialog [data-a=retryTraining]");
+  await expect(page.locator("#lesson")).toContainText("Set your orbit");
+  await stationary();
+  await exhaust();
+  await page.click("dialog [data-a=skip]");
+  await expect(page.locator("#lesson")).toBeHidden();
+  await expect(page.locator("#attempt")).toContainText("1/3");
+  await stationary();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#shots")).toContainText("1/10");
+  await expect(page.locator("#rangenow")).not.toHaveText("106.2 km");
+  await page.click("[data-a=reset]");
+  await page.click("dialog [data-a=resetNow]");
+  await page.click("dialog [data-a=advance]");
+  await stationary();
+  await page.click("#launch");
+  await expect(page.locator("#rangenow")).not.toHaveText("106.2 km");
+});
+
+test("tutorial defaults, keyboard burns, single exposures, reset and retry", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#skip")).not.toBeChecked();
+  await page.click("[data-a=start]");
+  await expect(page.locator("#lesson")).toContainText("Set your orbit");
+  await page.keyboard.down("ArrowRight");
+  await expect(page.locator("#lesson")).toContainText("Coast");
+  await page.keyboard.up("ArrowRight");
+  await page.click("[data-a=skip]");
+  await expect(page.locator("#shots")).toContainText("0/10");
+  await expect(page.locator("#fuel")).toHaveText("300 m/s");
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await expect(page.locator("#shotsbar .filled")).toHaveCount(1);
+  await expect(page.locator("#facesbar .filled")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toContainText("Flight paused");
+  await page.click("dialog [data-a=reset]");
+  await page.click("dialog [data-a=resetNow]");
+  await page.click("[data-a=advance]");
+  await expect(page.locator("#attempt")).toContainText("2/3");
+  for (let i = 0; i < 10; i++) await page.keyboard.press("Space");
+  await expect(page.locator("dialog")).toContainText("Exposures used");
+  await page.click("[data-a=advance]");
+  await expect(page.locator("#attempt")).toContainText("3/3");
+  await page.click("[data-a=reset]");
+  await page.click("dialog [data-a=resetNow]");
+  await expect(page.locator("dialog")).toContainText("Campaign ended");
+});
+test("touch layout supports two held thrusters, capture, release and rotation", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  await page.goto("/");
+  await page.tap("#skip");
+  await page.tap("[data-a=guest]");
+  await expect(page.locator("#attempt")).toContainText("1/3");
+  const cdp = await page.context().newCDPSession(page);
+  const points = await page.evaluate(() =>
+    ["0", "2", "6"].map((i, id) => {
+      const r = document
+        .querySelector('[data-input="' + i + '"]')!
+        .getBoundingClientRect();
+      return { id, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }),
+  );
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: points,
+  });
+  await expect(page.locator("#shotsbar .filled")).toHaveCount(1);
+  await expect(page.locator(".touch .lit")).toHaveCount(2);
+  await expect(page.locator("#fuel")).not.toHaveText("300 m/s");
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(page.locator(".touch .lit")).toHaveCount(0);
+  for (const [width, height] of [
+    [844, 390],
+    [360, 740],
+    [768, 1024],
+    [1024, 768],
+    [1366, 1024],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(
+      page.getByRole("button", { name: "Capture", exact: true }),
+    ).toBeInViewport({ ratio: 0.98 });
+    await expect(
+      page.getByRole("button", { name: "Capture", exact: true }),
+    ).toHaveText("Capture");
+    await expect(page.locator("#camera")).toBeVisible();
+    await expect(page.locator(".touch button").first()).toBeInViewport({
+      ratio: 0.98,
+    });
+    await expect(page.locator("#shots")).toContainText("1/10");
+  }
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.evaluate(() => document.body.classList.add("lefty", "inset"));
+  const metrics = await page.locator("#shots").boundingBox();
+  const pad = await page.locator(".dpad").boundingBox();
+  expect(metrics!.x + metrics!.width).toBeLessThanOrEqual(pad!.x);
+  await page.close();
+});
+test("gamepad polling, edge-triggered capture, stick release and disconnection", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const pad = {
+      index: 0,
+      id: "Xbox",
+      axes: [0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false })),
+    };
+    Object.defineProperty(navigator, "getGamepads", { value: () => [pad] });
+  });
+  await page.goto("/");
+  await page.check("#skip");
+  await page.click("[data-a=start]");
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const pad = navigator.getGamepads()[0]!;
+    Object.assign(pad.axes, { 0: 0.7 });
+    Object.assign(pad.buttons[0], { pressed: true });
+  });
+  await expect(page.locator("#shots")).toContainText("1/10");
+  await expect(page.locator("#fuel")).not.toHaveText("300 m/s");
+  await page.evaluate(() => {
+    const pad = navigator.getGamepads()[0]!;
+    Object.assign(pad.axes, { 0: 0 });
+    Object.assign(pad.buttons[0], { pressed: false });
+  });
+  await expect(page.locator(".lit")).toHaveCount(0);
+  await page.evaluate(() =>
+    dispatchEvent(
+      Object.assign(new Event("gamepaddisconnected"), {
+        gamepad: { index: 0 },
+      }),
+    ),
+  );
+  await expect(page.locator("dialog")).toContainText("Flight paused");
+});
+for (const training of [false, true])
+  test(`four missions through live keyboard controls · tutorials ${training ? "on" : "off"}`, async ({
+    page,
+  }) => {
+    // Drive the actual input adapter and renderer using an accelerated frame clock.
+    await page.addInitScript(() => {
+      const frame: FrameRequestCallback[] = [];
+      window.requestAnimationFrame = (cb) => frame.push(cb);
+      let time = 100;
+      Object.assign(window, {
+        advanceFrame: (ticks: number) => {
+          time += (ticks * 1000) / 60;
+          frame.splice(0).forEach((fn) => fn(time));
+        },
+      });
+      // Also exercise the fallback for browsers without GPU support.
+      const original = HTMLCanvasElement.prototype.getContext;
+      Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+        value: function (k: string, ...args: unknown[]) {
+          return k === "webgl2"
+            ? null
+            : Reflect.apply(original, this, [k, ...args]);
+        },
+      });
+    });
+    await page.goto("/");
+    await page.waitForSelector("#skip", { state: "attached" });
+    const events = winningReplay();
+    const result = await page.evaluate(
+      async ({ events, training }) => {
+        const step = (
+          window as unknown as { advanceFrame: (n: number) => void }
+        ).advanceFrame;
+        const click = (s: string) =>
+          document.querySelector<HTMLElement>(s)!.click();
+        if (!training) click("#skip");
+        const missionStart = (level: number) => {
+          step(0);
+          if (training) {
+            // Check that training input and exposures never enter a scored run.
+            const lesson = document.querySelector<HTMLElement>("#lesson")!;
+            if (lesson.hidden) throw Error("Missing lesson");
+            for (const code of ["Space", level >= 3 ? "KeyQ" : "ArrowRight"]) {
+              dispatchEvent(new KeyboardEvent("keydown", { code }));
+              for (let i = 0; i < 5; i++) step(8);
+              dispatchEvent(new KeyboardEvent("keyup", { code }));
+            }
+            for (
+              let i = 0;
+              i < 3 && !document.querySelector<HTMLElement>("#lesson")!.hidden;
+              i++
+            )
+              click("[data-a=next]");
+            step(0);
+          }
+          if (!document.querySelector<HTMLElement>("#lesson")!.hidden)
+            throw Error("Unexpected tutorial");
+          // The reference run begins with a coast before the first burn.
+          dispatchEvent(
+            new KeyboardEvent("keydown", { code: "KeyX", key: "x" }),
+          );
+          dispatchEvent(new KeyboardEvent("keyup", { code: "KeyX", key: "x" }));
+        };
+        click("[data-a=start]");
+        missionStart(1);
+        const buttons = [
+          "ArrowLeft",
+          "ArrowRight",
+          "ArrowUp",
+          "ArrowDown",
+          "KeyQ",
+          "KeyE",
+          "Space",
+        ];
+        const results = [];
+        for (const [mask, n] of events) {
+          if (mask === 128) {
+            results.push(document.querySelector("dialog h2")?.textContent);
+            click("[data-a=advance]");
+            missionStart(results.length + 1);
+            continue;
+          }
+          const keys = buttons.filter((_, i) => mask & (1 << i));
+          keys.forEach((code) =>
+            dispatchEvent(new KeyboardEvent("keydown", { code })),
+          );
+          for (let i = 0; i < n; i += 8) step(Math.min(8, n - i));
+          keys.forEach((code) =>
+            dispatchEvent(new KeyboardEvent("keyup", { code })),
+          );
+        }
+        return {
+          results,
+          final: document.querySelector("dialog")?.textContent,
+          images: document.querySelectorAll("dialog .thumb img").length,
+        };
+      },
+      { events, training },
+    );
+    expect(result.results).toEqual(Array(3).fill("Mission complete"));
+    expect(result.final).toContain("Campaign complete");
+    expect(result.final).toContain(
+      verifyReplay(events).total.toLocaleString("en-US"),
+    );
+    expect(result.images).toBe(8);
+  });
+
+test("guest launch and flight make no API requests", async ({ page }) => {
+  const calls: string[] = [];
+  await page.route("**/api/**", (route) => {
+    calls.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto("/");
+  await page.click("[data-a=guest]");
+  await expect(page.locator("#launch")).toBeVisible();
+  await page.keyboard.press("x");
+  await expect(page.locator("#rangenow")).not.toHaveText("106.2 km");
+  expect(calls).toEqual([]);
+});
