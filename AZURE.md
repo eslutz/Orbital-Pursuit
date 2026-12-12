@@ -10,7 +10,7 @@ The target is $0 in recurring hosting charges within the free allowances. No Azu
 
 ## Cost and availability
 
-Check the [Free site quotas](https://learn.microsoft.com/azure/static-web-apps/quotas) and [SQL free offer](https://learn.microsoft.com/azure/azure-sql/database/free-offer) before launch. Static hosting has a shared subscription bandwidth allowance. Exceeding it can take the whole site offline. SQL compute is shared with other workloads in that database. The production owner approved paid overages on the existing shared database. After its free allowance is exhausted, SQL usage incurs charges. The workflow requires the free offer and checks the exact approved resource ID for this exception. Other databases must pause at the monthly limit. Keep external query tools disconnected when idle. GitHub usage and optional domains have separate costs.
+Check the [Free site quotas](https://learn.microsoft.com/azure/static-web-apps/quotas) and [SQL free offer](https://learn.microsoft.com/azure/azure-sql/database/free-offer) before launch. Static hosting has a shared subscription bandwidth allowance. Exceeding it can take the whole site offline. SQL compute is shared with other workloads in that database. Production uses a dedicated free non-ledger database named `orbital` on the existing server. The workflow requires the free offer and AutoPause at the monthly limit. Do not use a ledger database because its history retains deleted records. Keep external query tools disconnected when idle. GitHub usage and optional domains have separate costs.
 
 Health checks, unsigned session checks and guest flights do not query SQL. Leaderboards refresh on demand. Expired records are cleaned during successful writes, at most hourly per warm instance. Idle pool connections are released. Rate limits are per instance. SQL resume can outlast the first request. Retry a failed login or leaderboard request. Pending ranked replays remain local for retry from the profile or on reconnect while the ticket is valid. Guest campaigns continue if SQL is unavailable.
 
@@ -51,4 +51,4 @@ Only production runs in Azure. Development and integration tests run locally or 
 3. Run the database steps above and grant the separate runtime user its limited permissions.
 4. **release** publishes the verified site and API only after checking the domain, Free SKU and SQL configuration. The workflow checks the homepage and API readiness without waking SQL. Verify passkeys, a private room and a ranked run separately.
 
-For rollback, restore the known-good source on main, verify it against the current schema and run a code-only release. Keep schema changes backward compatible. Never delete the shared database to roll back the game.
+For rollback, restore the known-good source on main, verify it against the current schema and run a code-only release. Keep schema changes backward compatible. Never delete the database to roll back the game.
