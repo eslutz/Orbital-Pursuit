@@ -51,7 +51,8 @@ it("sweeps sideways burns across the hard deck in either direction", () => {
   for (const sign of [-1, 1])
     for (const offset of [9.9999, 10.0001]) {
       const s = createCampaign();
-      s.pos = [sign * 0.15, -offset, 0];
+      s.frame = { x: 0, y: 0, drift: 0 };
+      s.pos = [sign * 0.0004, -offset, 0];
       s.vel = [0, 0, 0];
       step(s, sign > 0 ? Keys.Right : Keys.Left);
       expect(s.reason).toBe(offset < 10 ? "Hard deck breached" : "");
@@ -61,6 +62,7 @@ it("sweeps sideways burns across the hard deck in either direction", () => {
 it("detects a grazing pass between ticks without flagging a near miss", () => {
   for (const y of [9.999, 10.001]) {
     const s = createCampaign();
+    s.frame = { x: 0, y: 0, drift: 0 };
     s.pos = [-0.2, -y, 0];
     s.vel = [0.1, 0, 0];
     expect(preview(s).range).toBeGreaterThan(10);
@@ -73,6 +75,7 @@ it("detects a grazing pass between ticks without flagging a near miss", () => {
 function referenceCoast() {
   // The clip starts mid-flight, after the player's last burn.
   const s = createCampaign();
+  s.frame = { x: 0, y: 0, drift: 0 };
   s.pos = [25.7, -29.33, 0];
   s.vel = [-0.060914, 0.004934, 0];
   s.fuel = 230;
@@ -115,6 +118,7 @@ it("matches a closed 3D reference orbit at every eighth period and conserves the
   const n = (2 * Math.PI) / RULES.period;
   const ticks = (RULES.period * HZ) / TIME_SCALE;
   const s = createCampaign(3);
+  s.frame = { x: 0, y: 0, drift: 0 };
   s.pos = [36, 0, 0];
   s.vel = [0, -18 * n, 7 * n];
   for (let i = 1; i <= ticks * 2; i++) {
@@ -192,6 +196,7 @@ it("widens and tightens the predicted loop on opposite sides of the target", () 
   for (const side of [-1, 1]) {
     const radius = (key: number) => {
       const s = createCampaign();
+      s.frame = { x: 0, y: 0, drift: 0 };
       s.pos = [32 * side, 0, 0];
       s.vel = [0, (-side * 16 * 2 * Math.PI) / RULES.period, 0];
       for (let tick = 0; tick < 5; tick++) step(s, key);
@@ -202,10 +207,37 @@ it("widens and tightens the predicted loop on opposite sides of the target", () 
   }
 });
 
-it("moves the entire dotted forecast consistently at all four orbital phases", () => {
+it("opens the launch circle progressively, closes it and reverses under opposite thrust", () => {
+  for (const side of [-1, 1]) {
+    const s = createCampaign();
+    const key = side === 1 ? Keys.Left : Keys.Right;
+    const opposite = side === 1 ? Keys.Right : Keys.Left;
+    function hold(mask: number, ticks: number) {
+      for (let i = 0; i < ticks; i++) step(s, mask);
+      const path = predict(s);
+      expect(path[0]).toEqual(s.pos);
+      const gap = path[128][0] - path[0][0];
+      expect(path[256][0] - path[0][0]).toBeCloseTo(2 * gap, 7);
+      return gap;
+    }
+    expect(hold(key, 15)).toBeCloseTo(side * 16.8);
+    expect(hold(key, 45)).toBeCloseTo(side * 67.2);
+    expect(hold(0, 60)).toBeCloseTo(side * 67.2);
+    expect(hold(opposite, 30)).toBeCloseTo(side * 33.6);
+    expect(hold(opposite, 30)).toBeCloseTo(0, 7);
+    const circle = predict(s);
+    const cx = (circle[0][0] + circle[64][0]) / 2;
+    for (const [x, y] of circle)
+      expect(Math.hypot(x - cx, y)).toBeCloseTo(Math.hypot(18, 6), 7);
+    expect(hold(opposite, 30)).toBeCloseTo(-side * 33.6);
+  }
+});
+
+it("stretches lateral forecasts and resizes speed forecasts at all four orbital phases", () => {
   for (const level of [1, 3])
     for (const phase of [0, 336, 672, 1008]) {
       const start = createCampaign(level);
+      start.frame = { x: 0, y: 0, drift: 0 };
       start.pos = [36, 0, 0];
       start.vel = [
         0,
@@ -223,24 +255,28 @@ it("moves the entire dotted forecast consistently at all four orbital phases", (
       const ref = fly(0);
       for (const key of [Keys.Left, Keys.Right, Keys.Up, Keys.Down]) {
         const actual = fly(key);
-        const shift = key === Keys.Left ? 9 : key === Keys.Right ? -9 : 0;
+        const direction = key === Keys.Left ? 1 : key === Keys.Right ? -1 : 0;
         const scale =
           key === Keys.Up
             ? Math.exp(0.24)
             : key === Keys.Down
               ? Math.exp(-0.24)
               : 1;
-        expect(actual.speed).toBeCloseTo(ref.speed * scale, 10);
+        if (!direction) expect(actual.speed).toBeCloseTo(ref.speed * scale, 10);
         expect(actual.path.length).toBeGreaterThan(1);
         let error = 0;
-        actual.path.forEach((p, i) =>
+        actual.path.forEach((p, i) => {
+          const shift =
+            direction *
+            ((3 * 30 * 31) / (2 * HZ * HZ) +
+              (1.5 * (i / 128) * RULES.period) / TIME_SCALE);
           p.forEach((v, j) => {
             error = Math.max(
               error,
               Math.abs(v - ref.path[i][j] * scale - (j === 0 ? shift : 0)),
             );
-          }),
-        );
+          });
+        });
         expect(error).toBeLessThan(1e-8);
       }
     }
@@ -290,18 +326,18 @@ it("shows a forecast only after net thrust and clears it for a new attempt", () 
 
 it("follows the last displayed path when thrust ceases", () => {
   const s = createCampaign(3);
-  for (let i = 0; i < 22; i++) step(s, Keys.Up | Keys.Q);
+  for (let i = 0; i < 22; i++) step(s, Keys.Up | Keys.Q | Keys.Right);
   const p = predict(s);
   const ticks = (20 * RULES.period * HZ) / (128 * TIME_SCALE);
   for (let i = 0; i < ticks; i++) step(s, 0);
   s.pos.forEach((v, i) => expect(v).toBeCloseTo(p[20][i], 8));
-  expect(s.fuel).toBe(293.4);
+  expect(s.fuel).toBe(290.1);
 });
 
 it("changes target velocity once and only on the correct missions", () => {
   for (let level = 1; level <= 4; level++) {
     const s = createCampaign(level);
-    for (let i = 0; i < 820; i++) step(s, 0);
+    for (let i = 0; i < 820; i++) step(s, i < 80 ? Keys.Right : 0);
     expect(s.evaded).toBe(level % 2 === 0);
     if (s.evaded) {
       const control = { ...s, level: level - 1 };
@@ -442,9 +478,9 @@ it("can win all four levels with only legal control inputs and without retry pen
   const events = winningReplay();
   const won = verifyReplay(events);
   expect(won.status).toBe("won");
-  expect(won.results.map((x) => x.score)).toEqual([337, 409, 491.5, 427]);
-  expect(won.bonus).toBe(13);
-  expect(won.total).toBe(1678);
+  expect(won.results.map((x) => x.score)).toEqual([482, 415, 473.5, 421]);
+  expect(won.bonus).toBe(19);
+  expect(won.total).toBe(1811);
   expect(
     verifyReplay([
       [Keys.Up, 140],

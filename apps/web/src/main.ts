@@ -168,7 +168,7 @@ function help() {
     .slice(0, 9)
     .map((n, i) => `<div class="row">${n} <kbd>${esc(hint(i))}</kbd></div>`)
     .join("")}</div>
- <h3>Fly the orbit</h3><p>The sun and clock start immediately. Your satellite holds position until your first input. Select the movement prompt to coast without burning fuel. Left pushes you right and Right pushes you left. Up or W speeds you up along your path. Down or S slows you down. In a looping orbit, speed up to widen the loop or slow down to tighten it. Tap to reshape the dotted path. Release to coast. You can also use WASD, a controller’s D-pad or left stick, or the touch arrows. Levels 3 and 4 add Q and E (left and right bumpers) for depth. The target maneuvers once in levels 2 and 4.</p>
+ <h3>Fly the orbit</h3><p>The sun and clock start immediately. Your satellite holds position until your first input. Select the movement prompt to coast without burning fuel. Hold Right to stretch the dotted orbit left. Hold Left to draw it back into a circle, then keep holding to stretch it right. Up or W speeds you up along your path. Down or S slows you down. In a looping orbit, speed up to widen the loop or slow down to tighten it. Tap to reshape the dotted path. Release to coast. You can also use WASD, a controller’s D-pad or left stick, or the touch arrows. Levels 3 and 4 add Q and E (left and right bumpers) for depth. The target maneuvers once in levels 2 and 4.</p>
  <h3>Photograph the sunlit side</h3><p>Get close and line up between the sun and target. Keep the Chaser–Target–Sun angle (CATS) under 60°. In levels 1 and 2, aim for a diagonal view 30–60° from the horizontal within 30 km. The bottom face is worth double. <b class="green">Green is optimal</b>, <b class="yellow">yellow is valid</b> and <b class="red">red is invalid</b>. Each number shows the points you can add. One image can improve several faces.</p>
  <h3>Make every shot count</h3><p>Each attempt ends after 10 exposures, 12 simulated hours, 300 m/s of fuel or a hard-deck breach. Even invalid shots count. Keep improving after full coverage. Complete every face without crossing the hard deck to advance. Your third failure ends the run. Save fuel and catch brief glints on Near Left and Near Right for bonus points. There is no time bonus.</p>`;
 }
@@ -307,7 +307,7 @@ function touchPreview() {
 </svg>
 ${prefs.touch === "never" ? "" : `<div class="touch" inert><div class="dpad">${["←", "→", "↑", "↓"].map((k) => `<button>${k}</button>`).join("")}</div><div class="shoot"><button>Q</button><button>E</button><button>${icon("camera")} Capture</button></div></div>`}
 </div>
-${prefs.touch === "never" ? "" : `<p>Hold ← to push right or → to push left. ↑ speeds up and ↓ slows down. Release to coast. Tap Capture to take a photo. In levels 3 and 4, hold Q to move away or E to move toward you.</p>`}`;
+${prefs.touch === "never" ? "" : `<p>Hold ← to stretch the orbit right or → to stretch it left. The opposite arrow closes the loop before reversing it. ↑ speeds up and ↓ slows down. Release to coast. Tap Capture to take a photo. In levels 3 and 4, hold Q to move away or E to move toward you.</p>`}`;
 }
 function settings(section?: SettingsPage) {
   const pref = (

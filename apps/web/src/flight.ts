@@ -50,11 +50,11 @@ const instructions = [
   [
     [
       "Set your orbit",
-      "Hold the right thruster to push left. The dashed line predicts where you’ll coast.",
+      "Hold Right to stretch the dotted path left. Release when the bar fills.",
     ],
     [
       "Coast",
-      "Release to coast. Up speeds up and widens the orbit. Down slows down and tightens it.",
+      "Coast along the dotted path. Hold Left to close the loop, then keep holding to stretch it right.",
     ],
     [
       "Photograph the target",
@@ -64,7 +64,7 @@ const instructions = [
   [
     [
       "Closing distance",
-      "Tap a thruster to begin. The target changes velocity once when you reach 40 km.",
+      "Hold Right for about a second, then coast toward the target. It moves once at 40 km.",
     ],
     [
       "Adjust your orbit",
@@ -92,7 +92,7 @@ const instructions = [
   [
     [
       "Evasive target",
-      "Tap a thruster to begin. Watch for one maneuver at 40 km across all three axes.",
+      "Hold Right for about a second, then coast. At 40 km the target moves once across all three axes.",
     ],
     [
       "Correct across planes",
@@ -312,7 +312,12 @@ export class Flight {
         this.progress +=
           success && i === 2
             ? 1
-            : 1 / (i === 1 && (l === 1 || l === 3) ? 135 : 21);
+            : 1 /
+              (i === 1 && (l === 1 || l === 3)
+                ? 135
+                : l === 1 && i === 0
+                  ? 80
+                  : 21);
     }
     const bar = $("#lesson i");
     if (bar) bar.style.width = Math.min(100, this.progress * 100) + "%";

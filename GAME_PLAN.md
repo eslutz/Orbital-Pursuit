@@ -27,7 +27,7 @@ Use one fixed difficulty with the same initial conditions for every ranked playe
 
 ## 3. Controls and lifecycle
 
-Normalize all devices to the same hold-to-fire actions. Left shifts the entire forecast right. Right shifts it left. Up increases speed and enlarges the orbit. Down reduces speed and shrinks the orbit. Scale position and velocity together about the target so the forecast retains its shape. Support simultaneous input and short taps. Stop thrust on release and continue along the projected orbit. No automatic braking, aiming or device-specific assistance.
+Normalize all devices to the same hold-to-fire actions. The opening loop is circular. Hold Right to progressively stretch the forecast left or Left to stretch it right. Lateral thrust changes the horizontal drift of each successive orbit. Opposite thrust first closes the loop, then stretches it the other way. Up increases speed and enlarges the orbit. Down reduces speed and shrinks the orbit. Scale position and velocity together about the target so the forecast retains its shape. Support simultaneous input and short taps. Stop thrust on release and continue along the projected orbit. No automatic braking, aiming or device-specific assistance.
 
 | Action | Keyboard | Standard controller | Touch |
 |---|---|---|---|
@@ -48,14 +48,14 @@ Normalize all devices to the same hold-to-fire actions. Left shifts the entire f
 
 ## 4. Relative motion
 
-Use the Hill–Clohessy–Wiltshire solution in a target-centered frame. X is along-track right, Y radial up and Z cross-track away. Update at 60 input ticks per real second with a 256× simulation clock. One 12-hour mission takes 168.75 real seconds. The sun and relative orbit turn clockwise on the radial map. Hide the forecast until the first effective thrust of each attempt. Then draw the future coast trajectory as a cyan dashed curve, recalculating through burns. The spacecraft follows the established curve after release. Do not predict the unannounced target maneuver. Show corkscrew motion when cross-track thrust is active.
+Start with a clockwise circular loop centered 88 km to the right of the target. Integrate lateral thrust into the loop’s drift. Use the Hill–Clohessy–Wiltshire solution for deviations from that moving reference, including depth and target maneuvers. X is along-track right, Y radial up and Z cross-track away. Update at 60 input ticks per real second with a 256× simulation clock. One 12-hour mission takes 168.75 real seconds. The sun and relative orbit turn clockwise on the radial map. Hide the forecast until the first effective thrust of each attempt. Then draw the future coast trajectory as a cyan dashed curve, recalculating through burns. The spacecraft follows the established curve after release. Do not predict the unannounced target maneuver. Show corkscrew motion when cross-track thrust is active.
 
 | Calibration setting | Starting value |
 |---|---|
 | Starting position | (106, −6, 0) km |
-| Starting velocity | (−9.79, −14.44, 0) m/s |
+| Starting velocity | (−6.57, −19.72, 0) m/s |
 | Orbital period | 5,734.4 simulated seconds (22.4 real seconds) |
-| Horizontal shift | 18 km per real second |
+| Lateral acceleration | 3 km per real second squared, adding 67.2 km of drift per revolution per second held |
 | Orbit resizing | Exponential rate ±0.48 per real second, with slower growth beyond 120 km |
 | Cross-track velocity change | 18 m/s per real second per thruster |
 | Fuel consumption | 9 m/s of budget per real second per thruster |
@@ -126,7 +126,7 @@ Show mission success or failure, the reason, thumbnails, points by face, fuel an
 
 ## 9. Audio and accessibility
 
-Use free CC0 replacements for all eight effects, including the shutter. See the asset license inventory for source details. Use an actual camera recording, a looping engine with a release tail, and separate cues for improvement, invalid exposure, tutorial advancement, hard-deck violation and mission completion. Keep the original 36-second Orbital Drift music loop. Normalize cues, avoid stacking thrust loops and start audio only after interaction. Suspend audio when backgrounded.
+Use CC0 effects, including the shutter, and an original synthesized thruster. See the asset license inventory for source details. Use an actual camera recording, a soft air jet with a brief release tail, and separate cues for improvement, invalid exposure, tutorial advancement, hard-deck violation and mission completion. Keep the original 36-second Orbital Drift music loop. Normalize cues, avoid stacking thrust loops and start audio only after interaction. Suspend audio when backgrounded.
 
 Offer mute, master, music and effect levels, resolution, quality, shadows, effects, contrast, text scale, reduced motion, optional status symbols and input customization. Support keyboard focus, accessible menu labels and visual equivalents for audio. Save local settings, with selected profile preferences synchronized across devices.
 
