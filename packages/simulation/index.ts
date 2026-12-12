@@ -408,6 +408,7 @@ export function step(s: State, mask: number) {
       return;
     }
   }
+  const beforeBurn = s.pos;
   const burns = mask & (s.level > 2 ? 63 : 15);
   if (burns) {
     const firing = (key: number) => Number((burns & key) !== 0);
@@ -440,7 +441,27 @@ export function step(s: State, mask: number) {
     }
   }
   const [p, v] = coast(s.pos, s.vel);
-  const range = closestRange(s.pos, s.vel, p, v);
+  let range = closestRange(s.pos, s.vel, p, v);
+  // Sweep the control adjustment as well as the subsequent coast.
+  if (beforeBurn !== s.pos) {
+    const delta: Vec = [
+      s.pos[0] - beforeBurn[0],
+      s.pos[1] - beforeBurn[1],
+      s.pos[2] - beforeBurn[2],
+    ];
+    const squared = dot(delta, delta);
+    if (squared > 0) {
+      const t = clamp(-dot(beforeBurn, delta) / squared);
+      range = Math.min(
+        range,
+        Math.hypot(
+          beforeBurn[0] + t * delta[0],
+          beforeBurn[1] + t * delta[1],
+          beforeBurn[2] + t * delta[2],
+        ),
+      );
+    }
+  }
   s.pos = p;
   s.vel = v;
   advanceClock(s);

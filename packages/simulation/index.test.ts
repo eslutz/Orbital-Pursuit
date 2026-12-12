@@ -47,6 +47,17 @@ it("keeps the best base photo and the glint independently, in either order", () 
   }
 });
 
+it("sweeps sideways burns across the hard deck in either direction", () => {
+  for (const sign of [-1, 1])
+    for (const offset of [9.9999, 10.0001]) {
+      const s = createCampaign();
+      s.pos = [sign * 0.15, -offset, 0];
+      s.vel = [0, 0, 0];
+      step(s, sign > 0 ? Keys.Right : Keys.Left);
+      expect(s.reason).toBe(offset < 10 ? "Hard deck breached" : "");
+    }
+});
+
 it("detects a grazing pass between ticks without flagging a near miss", () => {
   for (const y of [9.999, 10.001]) {
     const s = createCampaign();
