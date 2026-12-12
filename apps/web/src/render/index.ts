@@ -1,10 +1,11 @@
 import {
+  HZ,
   type State,
   predict,
   preview,
 } from "../../../../packages/simulation/index";
 import { Survey, type Quality, type Vector } from "./survey";
-import { drawMap, type Viewport } from "./viewport";
+import { drawMap, type Viewport, type Capture } from "./viewport";
 import { prefs } from "../base";
 
 function framing(rangeKm: number, autoZoom: boolean) {
@@ -25,6 +26,7 @@ function framing(rangeKm: number, autoZoom: boolean) {
 export type { Viewport, Quality };
 export class Renderer {
   private sensor: Survey;
+  private captures: Capture[] = [];
   constructor(canvas: HTMLCanvasElement) {
     this.sensor = new Survey(canvas);
   }
@@ -46,6 +48,10 @@ export class Renderer {
     return framing(rangeKm, autoZoom);
   }
 
+  capture(tick: number, gain: number) {
+    this.captures.unshift({ tick, gain });
+  }
+
   frame(
     s: State,
     autoZoom: boolean,
@@ -56,8 +62,11 @@ export class Renderer {
   ) {
     const score = preview(s);
     const path = maps.length ? predict(s) : [];
+    // Use active flight ticks so pausing freezes the beam and rising scores.
+    while (this.captures.length && s.tick - this.captures.at(-1)!.tick >= HZ)
+      this.captures.pop();
     for (const map of maps)
-      drawMap(map, s, score, path, quality, mask, colorblind);
+      drawMap(map, s, score, path, quality, mask, colorblind, this.captures);
     const renderSpace = ([x, y, z]: Vector): Vector => [x, y, -z];
     const { scale } = framing(score.range, autoZoom);
     this.sensor.draw(
@@ -68,6 +77,7 @@ export class Renderer {
       false,
       quality,
     );
+    return score;
   }
 
   snapshot() {

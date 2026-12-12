@@ -4,9 +4,9 @@
  * The server and renderer never have separate definitions of a valid exposure.
  */
 export type Vec = [number, number, number];
-export const RULES_VERSION = "orbit-3";
+export const RULES_VERSION = "orbit-8";
 export const HZ = 60;
-export const TIME_SCALE = 250;
+export const TIME_SCALE = 256;
 export const Keys = {
   Left: 1,
   Right: 2,
@@ -29,8 +29,10 @@ export const RULES = {
   timeLimit: 43200,
   carryFuel: false,
   evasionRange: 40,
-  period: 7200,
+  period: 5734.4, // 22.4 real seconds per cycle, fitted to the coast and shadow.
   thrustPerSecond: 18,
+  shiftKmPerSecond: 18,
+  resizeRate: 0.48,
   fuelPerSecond: 9,
   optimalAngle: 60,
   optimalQuality: 0.72,
@@ -46,9 +48,12 @@ export type Quality = "green" | "yellow" | "red";
 export interface Face {
   name: string;
   normal: Vec;
+  baseMax: number;
   max: number;
   /** Value of this exposure, independent of saved best. */
   points: number;
+  baseGain: number;
+  bonusGain: number;
   gain: number;
   quality: Quality;
 }
@@ -86,6 +91,7 @@ export interface State {
   shots: number;
   evaded: boolean;
   scores: number[];
+  faceBonuses: number[];
   score: number;
   difficultyBonus: number;
   total: number;
@@ -95,16 +101,21 @@ export interface State {
 export type Replay = [mask: number, ticks: number][];
 
 const dt = TIME_SCALE / HZ;
-const omega = (2 * Math.PI) / RULES.period;
-const missionTicks = (RULES.timeLimit * HZ) / TIME_SCALE;
+// Clockwise on the radial map. The signed rate also sets the HCW coupling
+// between radial displacement and along-track speed.
+const omega = (-2 * Math.PI) / RULES.period;
+// Scale the designed approach and evasion velocities with orbital frequency
+// so the same distances are covered per cycle. Fuel use stays on real time.
+const velocityScale = 7200 / RULES.period;
+export const missionTicks = (RULES.timeLimit * HZ) / TIME_SCALE;
 const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n));
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const length = (a: Vec) => Math.sqrt(dot(a, a));
 const add = (a: number, b: number) => a + b;
-const sunPhases = [0.22, -0.75, -0.1, 0.51];
+const sunPhases = [-0.22, 0.75, 0.1, -0.51];
 function sunlight(level: number, tick: number): Vec {
   const phase = sunPhases[level - 1] + tick * dt * omega;
-  const z = level > 2 ? 0.2 : 0;
+  const z = level > 2 ? sunDepth : 0;
   const r = Math.sqrt(1 - z * z);
   return [r * Math.cos(phase), r * Math.sin(phase), z];
 }
@@ -118,8 +129,9 @@ export function createCampaign(level = 1): State {
     tick: 0,
     status: "flying",
     reason: "",
-    pos: [106, 6, 0],
-    vel: [-0.0078, 0.0115, 0],
+    // Mirror the opening approach radially and preserve its shape at the new rate.
+    pos: [106, -6, 0],
+    vel: [-0.0078 * velocityScale, -0.0115 * velocityScale, 0],
     hasManeuvered: false,
     sun: sunlight(level, 0),
     fuel: RULES.fuel,
@@ -127,6 +139,7 @@ export function createCampaign(level = 1): State {
     shots: 0,
     evaded: false,
     scores: Array(mission.faces).fill(0),
+    faceBonuses: Array(mission.faces).fill(0),
     score: 0,
     difficultyBonus: 0,
     total: 0,
@@ -159,6 +172,21 @@ function propagator(seconds: number) {
   };
 }
 const coast = propagator(dt);
+// A grazing pass can enter and exit a sphere in a single tick. Only
+// refine a minimum if range rate changes from closing to opening.
+function closestRange(p: Vec, v: Vec, end: Vec, endVelocity: Vec) {
+  const endpoints = Math.min(length(p), length(end));
+  if (dot(p, v) >= 0 || dot(end, endVelocity) <= 0) return endpoints;
+  let lo = 0,
+    hi = dt;
+  for (let n = 0; n < 20; n++) {
+    const mid = (lo + hi) / 2;
+    const [position, velocity] = propagator(mid)(p, v);
+    if (dot(position, velocity) < 0) lo = mid;
+    else hi = mid;
+  }
+  return Math.min(endpoints, length(propagator((lo + hi) / 2)(p, v)[0]));
+}
 const future = propagator(RULES.period / 128);
 /** Zero-thrust forecast, deliberately excluding an unannounced target maneuver. */
 export function predict(state: State): Vec[] {
@@ -186,10 +214,38 @@ const areas: { name: string; normal: Vec }[] = [
   { name: "Far left", normal: [-d, 0, d] },
   { name: "Far right", normal: [d, 0, d] },
 ];
-const allocations = [
-  [100, 100, 100, 200],
-  [70, 70, 70, 70, 55, 55, 55, 55],
-];
+const bonusPoints = 25;
+const nearPanel = (index: number) => index === 4 || index === 5;
+const minCrossTrack = 0.15;
+const sunDepth = 0.2;
+// A near-side camera must look back across the plane toward the sun.
+// Normalize its best physically possible alignment to the same base ceiling.
+const nearAlignment =
+  Math.sqrt((1 - minCrossTrack ** 2) * (1 - sunDepth ** 2)) -
+  minCrossTrack * sunDepth;
+const nearQualityCeiling = (1 + Math.sqrt(nearAlignment)) / 2;
+
+// Fitted to the saved photos and live camera readout in IMG_4163.
+// The right face was never saved. Its cap is the balance of the 500 points.
+const planarCaps = [100, 100, 100, 200] as const;
+const fullValueRange = 15;
+const edgeOnLimit = 0.02;
+function planarExposure(range: number, dir: Vec, sun: Vec) {
+  // Partial light can earn reduced credit, but a fully backlit shot is a miss.
+  const hasSunlitFace = dir.some(
+    (component, axis) =>
+      Math.abs(component) > edgeOnLimit && component * sun[axis] > 0,
+  );
+  if (!hasSunlitFace) return { optimal: false, value: 0 };
+  // A 30–60 degree view within any quadrant shows two faces well.
+  // This bearing is independent of the chaser–target–sun angle.
+  const diagonal = Math.min(Math.abs(dir[0]), Math.abs(dir[1])) >= 0.5 - 1e-12;
+  const optimal = range <= 30 && diagonal;
+  const proximity = clamp(
+    (RULES.maxRange - range) / (RULES.maxRange - fullValueRange),
+  );
+  return { optimal, value: proximity * (optimal ? 100 : 60) };
+}
 
 export function preview(state: State): Preview {
   const range = length(state.pos);
@@ -198,41 +254,66 @@ export function preview(state: State): Preview {
     : [0, 0, 0];
   const alignment = clamp(dot(dir, state.sun), -1, 1);
   const cats = (180 * Math.acos(alignment)) / Math.PI;
+  const planar =
+    LEVELS[state.level - 1].dimensions === 2
+      ? planarExposure(range, dir, state.sun)
+      : null;
   const proximity = clamp(
     (RULES.maxRange - range) / (RULES.maxRange - RULES.hardDeck),
   );
-  const value = (Math.sqrt(proximity) + Math.sqrt(clamp(alignment))) * 0.5;
+  const spatialValue = planar
+    ? 0
+    : (Math.sqrt(proximity) + Math.sqrt(clamp(alignment))) * 0.5;
   const canShoot =
     range <= RULES.maxRange &&
     range > RULES.hardDeck &&
     state.shots < RULES.shots;
-  const allocation = allocations[state.level > 2 ? 1 : 0];
-  const faces = allocation.map((base, i): Face => {
+  const faces = state.scores.map((saved, i): Face => {
     const { name, normal } = areas[i];
     const visible = dot(dir, normal);
     const light = dot(state.sun, normal);
-    // Require an actual excursion out of plane to photograph each cross-track panel.
-    const sideVisible = i < 4 || dir[2] * Math.sign(normal[2]) >= 0.15;
-    const eligible = canShoot && sideVisible && visible > 0.12 && light > 0.02;
-    const q = eligible
-      ? value * clamp(visible / 0.65) * clamp(light / 0.55)
-      : 0;
-    // A glint on each of the two distant panels is visible only briefly per orbit.
-    const hard = i >= 6;
-    const glint = hard && light > 0.79 && visible > 0.78 && q > 0.65;
-    const points = Math.round(q * base) + (glint ? 25 : 0);
-    const quality: Quality = !points
-      ? "red"
-      : q >= RULES.optimalQuality && cats <= RULES.optimalAngle
-        ? "green"
-        : "yellow";
+    const baseMax = planar ? planarCaps[i] : 500 / state.scores.length;
+    const hard = nearPanel(i);
+    let basePoints = 0,
+      bonus = 0,
+      optimal = false;
+    if (planar) {
+      if (canShoot && visible > edgeOnLimit) {
+        // The preview still shows about a third of the value in poor light.
+        const lit = light > 0 && cats <= RULES.optimalAngle;
+        const percent = Math.floor(lit ? planar.value : planar.value / 3);
+        // The bottom face doubles the whole-number rating, even on retakes.
+        basePoints = (percent * baseMax) / 100;
+        optimal = planar.optimal && lit;
+      }
+    } else {
+      // Require an actual excursion out of plane to photograph each cross-track panel.
+      const sideVisible =
+        i < 4 || dir[2] * Math.sign(normal[2]) >= minCrossTrack;
+      const eligible =
+        canShoot && sideVisible && visible > 0.12 && light > 0.02;
+      const q = eligible
+        ? spatialValue * clamp(visible / 0.65) * clamp(light / 0.55)
+        : 0;
+      const normalized = hard ? clamp(q / nearQualityCeiling) : q;
+      basePoints = Math.round(normalized * baseMax * 2) / 2;
+      if (hard && light >= 0.55 && visible > 0.78 && q > 0.65)
+        bonus = bonusPoints;
+      optimal = q >= RULES.optimalQuality && cats <= RULES.optimalAngle;
+    }
+    const points = basePoints + bonus;
+    const baseGain = Math.max(0, basePoints - (saved - state.faceBonuses[i]));
+    const bonusGain = Math.max(0, bonus - state.faceBonuses[i]);
     return {
       name,
       normal,
-      max: base + (hard ? 25 : 0),
+      baseMax,
+      max: baseMax + (hard ? bonusPoints : 0),
       points,
-      gain: Math.max(0, points - state.scores[i]),
-      quality,
+      baseGain,
+      bonusGain,
+      gain: baseGain + bonusGain,
+      quality: !points ? "red" : optimal ? "green" : "yellow",
     };
   });
   const quality = faces.some((f) => f.quality === "green")
@@ -282,7 +363,8 @@ function finish(s: State, reason: string, allowSuccess: boolean) {
     s.bonus = Math.round(
       (RULES.maxEfficiency * savedFuel) / (RULES.fuel * LEVELS.length),
     );
-    s.total += s.bonus;
+    // Preserve half points through the campaign, then publish an integer rank score.
+    s.total = Math.round(s.total + s.bonus);
   }
 }
 export function reset(s: State) {
@@ -319,9 +401,8 @@ export function step(s: State, mask: number) {
     s.scores = image.faces.map((f, i) => s.scores[i] + f.gain);
     s.score = s.scores.reduce(add, 0);
     s.total += image.gain;
-    s.difficultyBonus = s.scores
-      .slice(6)
-      .reduce((sum, v) => sum + (v > 55 ? 25 : 0), 0);
+    s.faceBonuses = image.faces.map((f, i) => s.faceBonuses[i] + f.bonusGain);
+    s.difficultyBonus = s.faceBonuses.reduce(add, 0);
     if (s.shots >= RULES.shots) {
       finish(s, "Exposures used", true);
       return;
@@ -339,31 +420,35 @@ export function step(s: State, mask: number) {
       0,
       Math.round((s.fuel - count * RULES.fuelPerSecond * duration) * 1e6) / 1e6,
     );
-    const previous = s.vel;
-    // Apply prograde/retrograde thrust along the current velocity, including
-    // cross-track motion. A braking pulse cannot reverse the craft.
-    const impulse = delta / 1000;
-    const speed = length(previous);
-    const change = impulse * (firing(Keys.Up) - firing(Keys.Down));
-    const scale = speed > 0 ? Math.max(0, 1 + change / speed) : 1;
-    s.vel = [
-      previous[0] * scale + impulse * (firing(Keys.Left) - firing(Keys.Right)),
-      previous[1] * scale,
-      previous[2] * scale + impulse * (firing(Keys.Q) - firing(Keys.E)),
-    ];
-    // Opposing thrusters can burn fuel without changing the orbit.
-    s.hasManeuvered ||= s.vel.some((v, axis) => v !== previous[axis]);
+    // HCW coasting is linear and invariant under along-track translation.
+    // Moving the whole solution keeps every forecast point on the requested
+    // side. Scaling both vectors preserves phase and scales speed with range.
+    const shift =
+      RULES.shiftKmPerSecond *
+      duration *
+      (firing(Keys.Left) - firing(Keys.Right));
+    const resize = firing(Keys.Up) - firing(Keys.Down);
+    const depth = (delta / 1000) * (firing(Keys.Q) - firing(Keys.E));
+    // Limit outward travel far from the map so a long hold stays recoverable.
+    const rate =
+      RULES.resizeRate * (resize > 0 ? 120 / Math.max(120, length(s.pos)) : 1);
+    const factor = Math.exp(resize * duration * rate);
+    if (shift || resize || depth) {
+      s.hasManeuvered = true;
+      s.pos = [s.pos[0] * factor + shift, s.pos[1] * factor, s.pos[2] * factor];
+      s.vel = [s.vel[0] * factor, s.vel[1] * factor, s.vel[2] * factor + depth];
+    }
   }
   const [p, v] = coast(s.pos, s.vel);
+  const range = closestRange(s.pos, s.vel, p, v);
   s.pos = p;
   s.vel = v;
   advanceClock(s);
-  const range = length(p);
   if (!s.evaded && LEVELS[s.level - 1].evasion && range <= RULES.evasionRange) {
     s.evaded = true;
-    v[0] += 0.005;
-    v[1] += 0.012;
-    if (s.level === 4) v[2] -= 0.01;
+    v[0] += 0.005 * velocityScale;
+    v[1] -= 0.012 * velocityScale;
+    if (s.level === 4) v[2] -= 0.01 * velocityScale;
   }
   if (range <= RULES.hardDeck) finish(s, "Hard deck breached", false);
   else if (s.fuel <= 0) finish(s, "Fuel exhausted", true);

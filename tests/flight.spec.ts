@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { winningReplay } from "../packages/simulation/winning-fixture";
 import { verifyReplay } from "../packages/simulation/index";
 
@@ -179,33 +179,168 @@ test("gamepad polling, edge-triggered capture, stick release and disconnection",
   );
   await expect(page.locator("dialog")).toContainText("Flight paused");
 });
+async function controlledFlight(page: Page) {
+  // Drive the actual input adapter and renderer using an accelerated frame clock.
+  await page.addInitScript(() => {
+    const frame: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (cb) => frame.push(cb);
+    let time = 100;
+    Object.assign(window, {
+      advanceFrame: (ticks: number) => {
+        time += (ticks * 1000) / 60;
+        frame.splice(0).forEach((fn) => fn(time));
+      },
+    });
+    // Also exercise the fallback for browsers without GPU support.
+    const original = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      value: function (k: string, ...args: unknown[]) {
+        return k === "webgl2"
+          ? null
+          : Reflect.apply(original, this, [k, ...args]);
+      },
+    });
+  });
+  await page.goto("/");
+  await page.waitForSelector("#skip", { state: "attached" });
+}
+
+test("flight and exposure telemetry agree at 30, 60 and 120 fps", async ({
+  page,
+}) => {
+  const runs = [];
+  for (const fps of [30, 60, 120]) {
+    await controlledFlight(page);
+    runs.push(
+      await page.evaluate((fps) => {
+        const step = (
+          window as unknown as { advanceFrame: (n: number) => void }
+        ).advanceFrame;
+        document.querySelector<HTMLElement>("#skip")!.click();
+        document.querySelector<HTMLElement>("[data-a=start]")!.click();
+        step(0);
+        for (const code of [
+          "ArrowUp",
+          "ArrowLeft",
+          "ArrowDown",
+          "ArrowRight",
+        ]) {
+          dispatchEvent(new KeyboardEvent("keydown", { code }));
+          for (let i = 0; i < fps / 2; i++) step(60 / fps);
+          dispatchEvent(new KeyboardEvent("keyup", { code }));
+        }
+        dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+        step(1);
+        return ["fuel", "time", "rangenow", "catsnow", "shots"].map(
+          (id) => document.getElementById(id)?.textContent,
+        );
+      }, fps),
+    );
+  }
+  expect(runs[0][0]).toBe("282 m/s");
+  expect(runs[1]).toEqual(runs[0]);
+  expect(runs[2]).toEqual(runs[0]);
+});
+
+test("capture beam fades before the moving score expires", async ({ page }) => {
+  await controlledFlight(page);
+  const result = await page.evaluate(() => {
+    const step = (window as unknown as { advanceFrame: (n: number) => void })
+      .advanceFrame;
+    document.querySelector<HTMLElement>("#skip")!.click();
+    document.querySelector<HTMLElement>("[data-a=guest]")!.click();
+    step(0);
+    document.querySelector<HTMLElement>("#launch")!.click();
+    for (let t = 0; t < 500; t += 5) step(5);
+
+    // Observe the radial map only, leaving the real canvas drawing in place.
+    const ctx = document
+      .querySelector<HTMLCanvasElement>("[data-view=radial] canvas")!
+      .getContext("2d")!;
+    const text = ctx.fillText.bind(ctx);
+    const gradient = ctx.createLinearGradient.bind(ctx);
+    const labels = new Map<string, number>();
+    let beam = false;
+    ctx.fillText = (label, x, y) => {
+      labels.set(label, ctx.globalAlpha);
+      text(label, x, y);
+    };
+    ctx.createLinearGradient = (...args) => {
+      // The capture beam starts at the local origin. The solar trail does not.
+      if (args[0] === 0 && args[1] === 0 && args[3] === 0) beam = true;
+      return gradient(...args);
+    };
+    dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    step(1);
+    dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    const gain = parseFloat(document.getElementById("score")!.textContent!);
+    const sample = () => ({ beam, opacity: labels.get("+" + gain) ?? 0 });
+    const frames = [sample()];
+    for (let t = 2; t <= 60; t++) {
+      beam = false;
+      labels.clear();
+      step(1);
+      if ([24, 27, 40, 60].includes(t)) frames.push(sample());
+    }
+    return { gain, frames };
+  });
+  expect(result.gain).toBeGreaterThan(0);
+  expect(result.frames.map((f) => f.beam)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect(result.frames[0].opacity).toBe(1);
+  expect(result.frames[3].opacity).toBeGreaterThan(0);
+  expect(result.frames[3].opacity).toBeLessThan(1);
+  expect(result.frames[4].opacity).toBe(0);
+});
+
+test("a prior valid shot cannot pass a later photo exercise with a miss", async ({
+  page,
+}) => {
+  await controlledFlight(page);
+  const state = await page.evaluate(() => {
+    const step = (window as unknown as { advanceFrame: (n: number) => void })
+      .advanceFrame;
+    const click = (id: string) =>
+      document.querySelector<HTMLElement>("[data-a=" + id + "]")!.click();
+    const fly = (n: number) => {
+      for (let i = 0; i < n; i += 8) step(Math.min(8, n - i));
+    };
+    const shoot = () => {
+      dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+      step(1);
+      dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    };
+    click("start");
+    step(0);
+    click("launch");
+    fly(500);
+    shoot();
+    const first = document.getElementById("score")!.textContent;
+    click("next");
+    click("next");
+    fly(155);
+    shoot();
+    return {
+      first,
+      lesson: document.getElementById("lesson")!.hidden,
+      shots: document.getElementById("shots")!.textContent,
+    };
+  });
+  expect(state.first).not.toBe("0 pts");
+  expect(state.lesson).toBe(false);
+  expect(state.shots).toContain("2/10");
+});
+
 for (const training of [false, true])
   test(`four missions through live keyboard controls · tutorials ${training ? "on" : "off"}`, async ({
     page,
   }) => {
-    // Drive the actual input adapter and renderer using an accelerated frame clock.
-    await page.addInitScript(() => {
-      const frame: FrameRequestCallback[] = [];
-      window.requestAnimationFrame = (cb) => frame.push(cb);
-      let time = 100;
-      Object.assign(window, {
-        advanceFrame: (ticks: number) => {
-          time += (ticks * 1000) / 60;
-          frame.splice(0).forEach((fn) => fn(time));
-        },
-      });
-      // Also exercise the fallback for browsers without GPU support.
-      const original = HTMLCanvasElement.prototype.getContext;
-      Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-        value: function (k: string, ...args: unknown[]) {
-          return k === "webgl2"
-            ? null
-            : Reflect.apply(original, this, [k, ...args]);
-        },
-      });
-    });
-    await page.goto("/");
-    await page.waitForSelector("#skip", { state: "attached" });
+    await controlledFlight(page);
     const events = winningReplay();
     const result = await page.evaluate(
       async ({ events, training }) => {
@@ -236,6 +371,32 @@ for (const training of [false, true])
           }
           if (!document.querySelector<HTMLElement>("#lesson")!.hidden)
             throw Error("Unexpected tutorial");
+          if (
+            document
+              .querySelector("#score")
+              ?.parentElement?.querySelector("label")?.textContent !==
+            "Score · 500 pts possible"
+          )
+            throw Error("Incorrect displayed level cap");
+          if (
+            level <= 2 &&
+            [...document.querySelectorAll("#gallery b")]
+              .map((el) => el.textContent)
+              .join() !== "0/100,0/100,0/100,0/200"
+          )
+            throw Error("Incorrect 2D face limits");
+          if (
+            level >= 3 &&
+            document.querySelectorAll("#gallery b").length !== 8
+          )
+            throw Error("Missing faces");
+          if (
+            level >= 3 &&
+            [...document.querySelectorAll("#gallery b")].some(
+              (el) => el.textContent !== "0/62.5",
+            )
+          )
+            throw Error("Bonus included in possible face points");
           // The reference run begins with a coast before the first burn.
           dispatchEvent(
             new KeyboardEvent("keydown", { code: "KeyX", key: "x" }),
