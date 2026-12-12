@@ -1648,3 +1648,91 @@ kbd {
     height: 20px;
   }
 }
+.settingsMenu {
+  margin-bottom: 1.5rem;
+}
+.settingsMenu button svg:last-child {
+  margin-left: auto;
+}
+.settingsMenu + .toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.keyBindings .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.keyBindings .row button {
+  font: 14px var(--mono);
+  min-width: 5em;
+  padding: 0.4em;
+}
+.keyBindings .row div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#touchPreview {
+  margin-top: 1.1rem;
+}
+.previewHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+.previewHeader span {
+  font: 12px var(--mono);
+  color: var(--a);
+}
+.touchDiagram {
+  container-type: inline-size;
+  position: relative;
+  max-width: 560px;
+  margin: auto;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #174677, #06192f);
+}
+.touchDiagram > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.touchDiagram .touch {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  justify-content: space-between;
+  align-items: end;
+  padding: 2cqw;
+  --key: calc(var(--preview-size, 56) * 0.125cqw);
+}
+.inset .touchDiagram .touch {
+  padding-inline: 5%;
+}
+.touchDiagram .dpad,
+.touchDiagram .shoot {
+  gap: 0.8cqw;
+}
+.touchDiagram .touch button {
+  font-size: 4cqw;
+  border-radius: 1.2cqw;
+}
+.touchDiagram .shoot button:last-child {
+  font-size: 2.55cqw;
+  gap: 0.6cqw;
+}
+.touchDiagram button svg {
+  width: 3cqw;
+  height: 3cqw;
+}
+#touchPreview p {
+  margin: 0.6rem 0 0;
+  line-height: 1.45;
+  font-size: 0.94em;
+}

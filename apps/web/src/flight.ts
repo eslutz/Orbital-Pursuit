@@ -8,6 +8,8 @@ import {
   Keys,
   LEVELS,
   HZ,
+  TIME_SCALE,
+  missionTicks,
   type State,
   type Replay,
 } from "../../../packages/simulation";
@@ -52,7 +54,7 @@ const instructions = [
     ],
     [
       "Coast",
-      "Release to coast. Up speeds you up along your path. Down slows you down.",
+      "Release to coast. Up speeds up and widens the orbit. Down slows down and tightens it.",
     ],
     [
       "Photograph the target",
@@ -62,7 +64,7 @@ const instructions = [
   [
     [
       "Closing distance",
-      "Watch the target as you approach 40 km. It will change velocity once.",
+      "Tap a thruster to begin. The target changes velocity once when you reach 40 km.",
     ],
     [
       "Adjust your orbit",
@@ -90,7 +92,7 @@ const instructions = [
   [
     [
       "Evasive target",
-      "Watch all three axes. At 40 km the target changes its orbit once.",
+      "Tap a thruster to begin. Watch for one maneuver at 40 km across all three axes.",
     ],
     [
       "Correct across planes",
@@ -98,7 +100,7 @@ const instructions = [
     ],
     [
       "Catch the light",
-      "Time a shot with the sun. A brief glint on a far panel can earn a bonus.",
+      "Time a shot with the sun. Catch Near Left or Near Right at full light for 25 extra points each.",
     ],
   ],
 ];
@@ -178,7 +180,7 @@ export class Flight {
     if (this.renderer) this.renderer.dispose();
     app.innerHTML = `<main class="flight ${is3 ? "three" : ""}">
  <header class="fhead"><div><img src="/orbit.svg" alt=""><b>ORBITAL PURSUIT</b><span class="divider"></span><b>LVL 0${s.level}</b><span class="lvname">${LEVELS[s.level - 1].name}</span></div>
- <div><span id="attempt">${this.tutorial ? "Training" : "Attempt " + s.attempt + "/3"}</span><span class="lvname">${this.ranked ? "Ranked" : "Guest"} · 250×</span>${ib("details", "Telemetry and photos", "chart-line")}${ib("pause", "Pause", "pause")}</div></header>
+ <div><span id="attempt">${this.tutorial ? "Training" : "Attempt " + s.attempt + "/3"}</span><span class="lvname">${this.ranked ? "Ranked" : "Guest"} · ${TIME_SCALE}×</span>${ib("details", "Telemetry and photos", "chart-line")}${ib("pause", "Pause", "pause")}</div></header>
  <section class="maps">${is3 ? map("perspective") + map("radial") + map("cross") : map("radial")}
  ${
    is3
@@ -198,7 +200,7 @@ export class Flight {
  ${instrument("shots", "Camera · 10 shots", 10)}
  ${instrument("fuel", "Fuel budget · 300 m/s")}
  ${instrument("time", "Time limit · 12 h")}
- ${instrument("score", "Score · " + (is3 ? 550 : 500) + " pts")}</div></section>
+ ${instrument("score", "Score · 500 pts possible")}</div></section>
  <section class="photos"><h3>Mission photos</h3><div id="gallery"></div></section>
  <div class="bottom"><section class="mini"><h3>Leaderboard</h3><div id="miniRanks">${this.ranked ? "Connecting…" : "Guest play · local scores"}</div></section>
  ${plot("range", "Range")}${plot("cats", "CATS")}
@@ -210,6 +212,7 @@ export class Flight {
       view: el.dataset.view as View,
     }));
     this.renderer = new Renderer($("#camera"));
+    $("#score").setAttribute("role", "status");
     this.setView(is3 ? "perspective" : "radial");
     this.gallery();
     this.inputChange();
@@ -278,7 +281,7 @@ export class Flight {
     this.progress = 0;
     this.lesson();
   }
-  private train(mask: number) {
+  private train(mask: number, success: boolean) {
     // A failed attempt must not be hidden by a simultaneous lesson advance.
     if (this.s.status === "retry" || this.s.status === "over") {
       this.end();
@@ -287,9 +290,10 @@ export class Flight {
     const i = this.objective,
       l = this.s.level;
 
-    const success = !!(mask & 64) && this.s.score > 0,
-      burn = !!(mask & 15),
-      cross = !!(mask & 48);
+    const lateral = !!(mask & Keys.Left) !== !!(mask & Keys.Right);
+    const speed = !!(mask & Keys.Up) !== !!(mask & Keys.Down);
+    const burn = lateral || speed;
+    const cross = !!(mask & Keys.Q) !== !!(mask & Keys.E);
     const evasion = this.s.evaded;
     if (i === 0 && (l === 2 || l === 4)) {
       this.progress = evasion
@@ -298,11 +302,11 @@ export class Flight {
     } else {
       const pass =
         l === 1
-          ? [!!(mask & 2), !burn, success]
+          ? [lateral && !!(mask & Keys.Right), !(mask & 15), success]
           : l === 2
             ? [evasion, burn, success]
             : l === 3
-              ? [cross, !cross, burn]
+              ? [cross, !(mask & 48), burn]
               : [evasion, cross, success];
       if (pass[i])
         this.progress +=
@@ -363,22 +367,25 @@ export class Flight {
     const v = preview(this.s);
     play("shutter");
     vibrate();
+    this.renderer.capture(this.s.tick, v.gain);
     if (v.gain) {
       this.renderer.frame(this.s, this.auto, prefs.quality, []);
       const url = this.renderer.snapshot();
       v.faces.forEach((f, i) => {
-        if (f.gain) this.photos[i] = { url, quality: f.quality };
+        if (f.baseGain) this.photos[i] = { url, quality: f.quality };
       });
     }
-    toast(
-      v.quality === "red"
-        ? "Invalid shot · exposure used"
-        : v.gain
-          ? "Photo saved · +" + v.gain + " pts"
-          : "No improvement",
-    );
+    if (!v.gain || !prefs.fx || prefs.reduced)
+      toast(
+        v.quality === "red"
+          ? "Invalid shot · exposure used"
+          : v.gain
+            ? "Photo saved · +" + v.gain + " pts"
+            : "No improvement",
+      );
     if (v.gain || v.quality === "red")
       setTimeout(() => play(v.gain ? "photo-improved" : "photo-invalid"), 180);
+    return this.s.level === 2 ? v.gain > 0 : v.quality !== "red";
   }
   gallery() {
     $("#gallery").innerHTML = this.galleryHTML();
@@ -387,7 +394,10 @@ export class Flight {
     return preview(this.s)
       .faces.map((f, i) => {
         const img = this.photos[i];
-        return `<button class="thumb ${img?.quality ?? ""}" data-a="photo:${i}" ${img ? "" : "disabled"}><span>${img ? `<img alt="${f.name}" src="${img.url}">` : ""}<i style="height:${(this.s.scores[i] * 100) / f.max}%"></i></span><small>${f.name} <b>${this.s.scores[i]}/${f.max}</b></small></button>`;
+        const base = f.baseMax;
+        const saved = this.s.scores[i];
+        const bonus = this.s.faceBonuses[i];
+        return `<button class="thumb ${img?.quality ?? ""}" data-a="photo:${i}" ${img ? "" : "disabled"}><span>${img ? `<img alt="${f.name}" src="${img.url}">` : ""}<i style="height:${((saved - bonus) * 100) / base}%"></i></span><small>${f.name} <b>${saved - bonus}/${base}${bonus ? " +" + bonus : ""}</b></small></button>`;
       })
       .join("");
   }
@@ -408,10 +418,8 @@ export class Flight {
         : mask |
           (takePulses() & (this.s.level > 2 ? 63 : 15)) |
           (snap ? Keys.Shot : 0);
-      if (snap) {
-        this.shots--;
-        this.capture();
-      }
+      if (snap) this.shots--;
+      const successfulShot = snap && this.capture();
       const evaded = this.s.evaded;
       if (!this.tutorial) record(this.log, input);
       step(this.s, input);
@@ -423,7 +431,7 @@ export class Flight {
       }
       if (this.tutorial && !this.waiting) {
         const before = this.s;
-        this.train(input);
+        this.train(input, successfulShot);
         if (before !== this.s || this.s.status !== "flying") return;
       } else if (this.s.status !== "flying") {
         this.end();
@@ -431,12 +439,12 @@ export class Flight {
       }
       if (this.s.tick % 30 === 0) {
         const v = preview(this.s);
-        this.graph.push([this.s.tick / 10368, v.range, v.cats]);
+        this.graph.push([this.s.tick / missionTicks, v.range, v.cats]);
       }
     }
     sound(true, !!mask);
     if (this.lastFrame !== this.s.tick) {
-      this.renderer.frame(
+      const displayed = this.renderer.frame(
         this.s,
         this.auto,
         prefs.quality,
@@ -444,6 +452,8 @@ export class Flight {
         mask,
         prefs.assist,
       );
+      // The banner and the map must quote the same shot, even between chart updates.
+      this.updateGrade(displayed);
       this.lastFrame = this.s.tick;
     }
     if (t - this.lastUi >= 50) {
@@ -455,6 +465,18 @@ export class Flight {
         "lit",
         !!(mask & (1 << Number(el.dataset.input ?? el.dataset.held))),
       );
+  }
+  private updateGrade(p: ReturnType<typeof preview>) {
+    $("#grade").className = p.quality;
+    const message =
+      p.range > 50
+        ? "Too far · 50 km max"
+        : p.quality === "red"
+          ? "Check illumination"
+          : p.gain
+            ? "+" + p.gain + " pts"
+            : "No improvement";
+    setText("grade", grade[p.quality] + " shot  ·  " + message);
   }
   private update() {
     const s = this.s,
@@ -491,20 +513,14 @@ export class Flight {
     );
     info(
       "score",
-      s.score + " pts",
-      s.score / (s.level > 2 ? 5.5 : 5),
+      s.score -
+        s.difficultyBonus +
+        " pts" +
+        (s.difficultyBonus ? " +" + s.difficultyBonus + " bonus" : ""),
+      (s.score - s.difficultyBonus) / 5,
       "Σ " + s.total,
     );
-    $("#grade").className = p.quality;
-    const message =
-      p.range > 50
-        ? "Too far · 50 km max"
-        : p.quality === "red"
-          ? "Check illumination"
-          : p.gain
-            ? "+" + p.gain + " pts"
-            : "No improvement";
-    setText("grade", grade[p.quality] + " shot  ·  " + message);
+    if (this.lastFrame !== this.s.tick) this.updateGrade(p);
     const { fov, res, imageSize, zoom } = this.renderer.telemetry(
       p.range,
       this.auto,
