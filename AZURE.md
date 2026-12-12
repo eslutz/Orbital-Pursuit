@@ -10,15 +10,15 @@ The target is $0 in recurring hosting charges within the free allowances. No Azu
 
 ## Cost and availability
 
-Check the [Free site quotas](https://learn.microsoft.com/azure/static-web-apps/quotas) and [SQL free offer](https://learn.microsoft.com/azure/azure-sql/database/free-offer) before launch. Static hosting has a shared subscription bandwidth allowance. Exceeding it can take the whole site offline. SQL compute is shared with other workloads in that database. The release workflow requires `useFreeLimit=true` and `freeLimitExhaustionBehavior=AutoPause`. Exhaustion suspends the entire database until the monthly reset. Keep external query tools disconnected when idle. GitHub usage and optional domains have separate costs.
+Check the [Free site quotas](https://learn.microsoft.com/azure/static-web-apps/quotas) and [SQL free offer](https://learn.microsoft.com/azure/azure-sql/database/free-offer) before launch. Static hosting has a shared subscription bandwidth allowance. Exceeding it can take the whole site offline. SQL compute is shared with other workloads in that database. The production owner approved paid overages on the existing shared database. After its free allowance is exhausted, SQL usage incurs charges. The workflow requires the free offer and checks the exact approved resource ID for this exception. Other databases must pause at the monthly limit. Keep external query tools disconnected when idle. GitHub usage and optional domains have separate costs.
 
 Health checks, unsigned session checks and guest flights do not query SQL. Leaderboards refresh on demand. Expired records are cleaned during successful writes, at most hourly per warm instance. Idle pool connections are released. Rate limits are per instance. SQL resume can outlast the first request. Retry a failed login or leaderboard request. Pending ranked replays remain local for retry from the profile or on reconnect while the ticket is valid. Guest campaigns continue if SQL is unavailable.
 
 ## One-time preparation before a future release
 
 1. Identify the existing free database and confirm it can pause without disrupting other users. Reserve the `orbital` schema exclusively for this game. Check that the managed API can reach the SQL endpoint over TLS. A private-only endpoint needs a different connectivity plan. This project never opens the SQL firewall.
-2. Run **Azure → database-info** and then **database-migrate** after setting up the protected environment below. Flyway Community owns `orbital.flyway_schema_history`. The migration identity needs permission to create the schema and its tables. The runner must have approved network access to SQL. Keep firewall rules scoped. If the hosted runner cannot reach SQL, use an authorized machine with Node 26 and Docker, set FLYWAY_URL to a TLS-verified SQL Server JDBC URL, FLYWAY_USER and FLYWAY_PASSWORD privately and run `npm run migrate`. Clear those variables afterward. Add changes under `infrastructure/database/migrations` as V2__description.sql and higher. Never edit applied migrations. Stop for manual reconciliation if a legacy schema already exists. Automatic baselining and cleaning are disabled.
-3. Create a dedicated contained SQL user with a unique password. With that user named `orbital_runtime`, grant only game data access in the target database.
+2. Run **Azure → database-info** and then **database-migrate** after setting up the protected environment below. Flyway Community owns `orbital.flyway_schema_history`. The migration identity needs permission to create the schema and its tables. The runner must have approved network access to SQL. Keep firewall rules scoped. If the hosted runner cannot reach SQL, use an authorized machine with Node 26 and Docker, set FLYWAY_URL to a TLS-verified SQL Server JDBC URL ending in `;authentication=ActiveDirectoryServicePrincipal`, FLYWAY_USER and FLYWAY_PASSWORD privately and run `npm run migrate`. Clear those variables afterward. Add changes under `infrastructure/database/migrations` as V2__description.sql and higher. Never edit applied migrations. Stop for manual reconciliation if a legacy schema already exists. Automatic baselining and cleaning are disabled.
+3. Use separate Entra service principals for Flyway and the application. Create contained external database users using the application IDs as SQL SIDs. Grant the migrator CREATE TABLE and ownership of the orbital schema only. Keep Entra-only authentication enabled. With that user named `orbital_runtime`, grant only game data access in the target database.
 
 ```sql
 GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::orbital TO [orbital_runtime];
@@ -34,9 +34,9 @@ DENY INSERT, UPDATE, DELETE ON OBJECT::orbital.flyway_schema_history TO [orbital
 | GAME_APP | Unique site name, 3–30 characters. Group name is `<GAME_APP>-production` |
 | GAME_REGION | Optional supported Static Web Apps region, defaults to eastus2 |
 | SQL_RESOURCE_GROUP, SQL_SERVER, SQL_DATABASE | Existing resource group, short logical server name and database name |
-| SQL_USER | Restricted runtime user |
-| SQL_PASSWORD | **Environment secret** for the runtime user |
-| SQL_MIGRATION_USER, SQL_MIGRATION_PASSWORD | Dedicated DDL user and separate environment password secret for Flyway |
+| SQL_USER | Runtime Entra application client ID |
+| SQL_PASSWORD | **Environment secret** for the runtime Entra client secret |
+| SQL_MIGRATION_USER, SQL_MIGRATION_PASSWORD | Flyway Entra client ID and separate client secret |
 
 Choose a permanent hostname before passkey enrollment. Domain changes can require account recovery. Keep the deployment credential and SQL settings accessible only to trusted maintainers.
 

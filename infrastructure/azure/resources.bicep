@@ -26,6 +26,7 @@ resource settings 'Microsoft.Web/staticSites/config@2024-04-01' = {
     ORIGIN: 'https://${publicHost}'
     SQL_HOST: sqlHost
     SQL_DATABASE: sqlDatabase
+    SQL_TENANT: tenant().tenantId
     SQL_USER: sqlUser
     SQL_PASSWORD: sqlPassword
     NODE_ENV: 'production'

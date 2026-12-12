@@ -38,13 +38,19 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Require existing free SQL database with overage billing disabled
+      - name: Check free SQL offer and approved billing mode
         run: |
           set -euo pipefail
           : "${GAME_APP:?}" "${SQL_RESOURCE_GROUP:?}" "${SQL_SERVER:?}" "${SQL_DATABASE:?}"
           id=$(az sql db show -g "$SQL_RESOURCE_GROUP" -s "$SQL_SERVER" -n "$SQL_DATABASE" --query id -o tsv)
+          approved="fc92ca5d2746e1edbf26fda8226f5eaf344b37328f6af20057fe7855d124bb33"
+          actual=$(printf %s "${id,,}" | sha256sum | cut -d" " -f1)
           az rest --method get --url "https://management.azure.com${id}?api-version=2023-08-01" |
-            jq -e '.properties | .useFreeLimit == true and .freeLimitExhaustionBehavior == "AutoPause"'
+            jq -e --arg approved "$approved" --arg actual "$actual" '
+              .properties.useFreeLimit == true and
+              (.properties.freeLimitExhaustionBehavior == "AutoPause" or
+               (.properties.freeLimitExhaustionBehavior == "BillOverUsage" and
+                $actual == $approved))'
       - uses: actions/setup-node@v4
         if: startsWith(inputs.operation, 'database-')
         with:
@@ -58,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SQL_SERVER" =~ ^[a-z0-9-]+$ && "$SQL_DATABASE" =~ ^[a-zA-Z0-9_.-]+$ ]]
-          export FLYWAY_URL="jdbc:sqlserver://$SQL_SERVER.database.windows.net:1433;databaseName=$SQL_DATABASE;encrypt=true;trustServerCertificate=false"
+          export FLYWAY_URL="jdbc:sqlserver://$SQL_SERVER.database.windows.net:1433;databaseName=$SQL_DATABASE;encrypt=true;trustServerCertificate=false;authentication=ActiveDirectoryServicePrincipal"
           node scripts/flyway.mjs info
           if [ "$OPERATION" = database-migrate ]; then
             npm run migrate
