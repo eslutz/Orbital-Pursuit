@@ -24,7 +24,7 @@
     "@azure/functions": "^4.17.1",
     "@fastify/cookie": "^11",
     "@fastify/rate-limit": "^10",
-    "@fastify/static": "^8",
+    "@fastify/static": "^11.0.0",
     "@simplewebauthn/server": "^13",
     "fastify": "^5",
     "mssql": "^12.8.4"
@@ -37,7 +37,6 @@
     "esbuild": "^0.28.2",
     "eslint": "^9",
     "prettier": "^3.6",
-    "sharp": "^0.34",
     "typescript": "^5.9",
     "typescript-eslint": "^8",
     "vite": "^7",
