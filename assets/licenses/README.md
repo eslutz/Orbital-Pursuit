@@ -1,12 +1,12 @@
 # Game assets
 
-The game bundles these CC0 sound effects as 44.1 kHz mono WAV files in apps/web/public/audio. The original development recordings and synthetic effects remain outside the production build.
+The game bundles CC0 and original sound effects as 44.1 kHz mono WAV files in apps/web/public/audio.
 
 | Local name | Creator and source | Source file and processing |
 |---|---|---|
 | shutter | [themightyglider, Camera](https://opengameart.org/content/camera) | photo.ogg, first 550 ms with tail fade |
-| thruster-loop | [theMinesAreShakin, Rocket Engine](https://opengameart.org/content/rocket-engine) | rocket_engine.001.wav, low rumble filtered below 35 Hz |
-| thruster-release | [EZduzziteh, Thruster](https://opengameart.org/content/thruster) | space_ship_0.ogg, faded decay from 3 to 3.55 seconds |
+| thruster-loop | Original synthesis | Three-second seamless filtered air jet |
+| thruster-release | Original synthesis | Short pneumatic decay and valve transient |
 | photo-improved | [Kenney, Interface Sounds](https://opengameart.org/content/interface-sounds) | confirmation_001.ogg |
 | photo-invalid | Kenney, same pack | error_001.ogg |
 | tutorial-step | Kenney, same pack | drop_001.ogg |

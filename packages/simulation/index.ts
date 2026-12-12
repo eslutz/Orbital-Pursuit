@@ -4,7 +4,7 @@
  * The server and renderer never have separate definitions of a valid exposure.
  */
 export type Vec = [number, number, number];
-export const RULES_VERSION = "orbit-8";
+export const RULES_VERSION = "orbit-9";
 export const HZ = 60;
 export const TIME_SCALE = 256;
 export const Keys = {
@@ -31,7 +31,7 @@ export const RULES = {
   evasionRange: 40,
   period: 5734.4, // 22.4 real seconds per cycle, fitted to the coast and shadow.
   thrustPerSecond: 18,
-  shiftKmPerSecond: 18,
+  lateralAcceleration: 3, // km per real second squared
   resizeRate: 0.48,
   fuelPerSecond: 9,
   optimalAngle: 60,
@@ -76,7 +76,13 @@ export interface Result {
   reason: string;
   difficultyBonus: number;
 }
+interface OrbitFrame {
+  x: number;
+  y: number;
+  drift: number;
+}
 export interface State {
+  frame: OrbitFrame;
   level: number;
   attempt: number;
   tick: number;
@@ -129,9 +135,10 @@ export function createCampaign(level = 1): State {
     tick: 0,
     status: "flying",
     reason: "",
-    // Mirror the opening approach radially and preserve its shape at the new rate.
+    // Circular inspection loop centered 88 km to the right of the target.
+    frame: { x: 18, y: -6, drift: 0 },
     pos: [106, -6, 0],
-    vel: [-0.0078 * velocityScale, -0.0115 * velocityScale, 0],
+    vel: [6 * omega, 18 * omega, 0],
     hasManeuvered: false,
     sun: sunlight(level, 0),
     fuel: RULES.fuel,
@@ -148,54 +155,79 @@ export function createCampaign(level = 1): State {
   };
 }
 
-/** Exact HCW coast propagator. Build the change-of-state coefficients only once per time interval. */
+/** Carry a circular reference loop along track. Propagate departures from
+ * that loop (including evasion and depth) with the exact HCW solution.
+ * Live motion, collision refinement and the dotted forecast share this step. */
 function propagator(seconds: number) {
   const a = omega * seconds,
     c = Math.cos(a),
     s = Math.sin(a),
     d = 1 - c;
-  return (p: Vec, v: Vec): [Vec, Vec] => {
-    const [x, y, z] = p,
-      [vx, vy, vz] = v;
+  return (p: Vec, v: Vec, frame: OrbitFrame): [Vec, Vec, OrbitFrame] => {
+    const { x: rx, y: ry, drift } = frame;
+    const next = { x: c * rx - s * ry, y: s * rx + c * ry, drift };
+    const x = p[0] - rx,
+      y = p[1] - ry,
+      z = p[2];
+    const vx = v[0] - drift + omega * ry,
+      vy = v[1] - omega * rx,
+      vz = v[2];
     return [
       [
-        x + 6 * (s - a) * y + ((4 * s - 3 * a) * vx - 2 * d * vy) / omega,
-        (1 + 3 * d) * y + (s * vy + 2 * d * vx) / omega,
+        next.x +
+          drift * seconds +
+          x +
+          6 * (s - a) * y +
+          ((4 * s - 3 * a) * vx - 2 * d * vy) / omega,
+        next.y + (1 + 3 * d) * y + (s * vy + 2 * d * vx) / omega,
         c * z + (s * vz) / omega,
       ],
       [
-        -6 * omega * d * y - 2 * s * vy + (4 * c - 3) * vx,
-        3 * omega * s * y + c * vy + 2 * s * vx,
+        drift -
+          omega * next.y -
+          6 * omega * d * y -
+          2 * s * vy +
+          (4 * c - 3) * vx,
+        omega * next.x + 3 * omega * s * y + c * vy + 2 * s * vx,
         -omega * s * z + c * vz,
       ],
+      next,
     ];
   };
 }
 const coast = propagator(dt);
 // A grazing pass can enter and exit a sphere in a single tick. Only
 // refine a minimum if range rate changes from closing to opening.
-function closestRange(p: Vec, v: Vec, end: Vec, endVelocity: Vec) {
+function closestRange(
+  p: Vec,
+  v: Vec,
+  end: Vec,
+  endVelocity: Vec,
+  frame: OrbitFrame,
+) {
   const endpoints = Math.min(length(p), length(end));
   if (dot(p, v) >= 0 || dot(end, endVelocity) <= 0) return endpoints;
   let lo = 0,
     hi = dt;
   for (let n = 0; n < 20; n++) {
     const mid = (lo + hi) / 2;
-    const [position, velocity] = propagator(mid)(p, v);
+    const [position, velocity] = propagator(mid)(p, v, frame);
     if (dot(position, velocity) < 0) lo = mid;
     else hi = mid;
   }
-  return Math.min(endpoints, length(propagator((lo + hi) / 2)(p, v)[0]));
+  return Math.min(endpoints, length(propagator((lo + hi) / 2)(p, v, frame)[0]));
 }
 const future = propagator(RULES.period / 128);
 /** Zero-thrust forecast, deliberately excluding an unannounced target maneuver. */
 export function predict(state: State): Vec[] {
   if (!state.hasManeuvered) return [];
   let p = state.pos,
-    v = state.vel;
+    v = state.vel,
+    frame = state.frame;
   const path = [p];
   for (let i = 0; i < 256; i++) {
-    const next = future(p, v);
+    const next = future(p, v, frame);
+    frame = next[2];
     p = next[0];
     v = next[1];
     path.push(p);
@@ -421,11 +453,10 @@ export function step(s: State, mask: number) {
       0,
       Math.round((s.fuel - count * RULES.fuelPerSecond * duration) * 1e6) / 1e6,
     );
-    // HCW coasting is linear and invariant under along-track translation.
-    // Moving the whole solution keeps every forecast point on the requested
-    // side. Scaling both vectors preserves phase and scales speed with range.
-    const shift =
-      RULES.shiftKmPerSecond *
+    // Integrate signed drift, not a horizontal position offset. Opposite
+    // thrust unwinds the existing drift before opening the other way.
+    const lateral =
+      (RULES.lateralAcceleration / TIME_SCALE) *
       duration *
       (firing(Keys.Left) - firing(Keys.Right));
     const resize = firing(Keys.Up) - firing(Keys.Down);
@@ -434,14 +465,25 @@ export function step(s: State, mask: number) {
     const rate =
       RULES.resizeRate * (resize > 0 ? 120 / Math.max(120, length(s.pos)) : 1);
     const factor = Math.exp(resize * duration * rate);
-    if (shift || resize || depth) {
+    if (lateral || resize || depth) {
       s.hasManeuvered = true;
-      s.pos = [s.pos[0] * factor + shift, s.pos[1] * factor, s.pos[2] * factor];
-      s.vel = [s.vel[0] * factor, s.vel[1] * factor, s.vel[2] * factor + depth];
+      if (resize)
+        s.pos = [s.pos[0] * factor, s.pos[1] * factor, s.pos[2] * factor];
+      s.frame = {
+        x: s.frame.x * factor,
+        y: s.frame.y * factor,
+        drift: s.frame.drift * factor + lateral,
+      };
+      s.vel = [
+        s.vel[0] * factor + lateral,
+        s.vel[1] * factor,
+        s.vel[2] * factor + depth,
+      ];
     }
   }
-  const [p, v] = coast(s.pos, s.vel);
-  let range = closestRange(s.pos, s.vel, p, v);
+  const [p, v, frame] = coast(s.pos, s.vel, s.frame);
+  let range = closestRange(s.pos, s.vel, p, v, s.frame);
+  s.frame = frame;
   // Sweep the control adjustment as well as the subsequent coast.
   if (beforeBurn !== s.pos) {
     const delta: Vec = [

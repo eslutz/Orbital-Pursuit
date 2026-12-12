@@ -251,7 +251,10 @@ test("capture beam fades before the moving score expires", async ({ page }) => {
     document.querySelector<HTMLElement>("[data-a=guest]")!.click();
     step(0);
     document.querySelector<HTMLElement>("#launch")!.click();
-    for (let t = 0; t < 500; t += 5) step(5);
+    dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight" }));
+    for (let t = 0; t < 80; t += 5) step(5);
+    dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight" }));
+    for (let t = 80; t < 500; t += 5) step(5);
 
     // Observe the radial map only, leaving the real canvas drawing in place.
     const ctx = document
@@ -318,12 +321,15 @@ test("a prior valid shot cannot pass a later photo exercise with a miss", async 
     click("start");
     step(0);
     click("launch");
-    fly(500);
+    dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight" }));
+    fly(72);
+    dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight" }));
+    fly(428);
     shoot();
     const first = document.getElementById("score")!.textContent;
     click("next");
     click("next");
-    fly(155);
+    fly(99);
     shoot();
     return {
       first,
