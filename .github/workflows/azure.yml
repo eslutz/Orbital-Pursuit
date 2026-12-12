@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SQL_SERVER" =~ ^[a-z0-9-]+$ && "$SQL_DATABASE" =~ ^[a-zA-Z0-9_.-]+$ ]]
-          export FLYWAY_URL="jdbc:sqlserver://$SQL_SERVER.database.windows.net:1433;databaseName=$SQL_DATABASE;encrypt=true;trustServerCertificate=false"
+          export FLYWAY_URL="jdbc:sqlserver://$SQL_SERVER.database.windows.net:1433;databaseName=$SQL_DATABASE;encrypt=true;trustServerCertificate=false;authentication=ActiveDirectoryServicePrincipal"
           node scripts/flyway.mjs info
           if [ "$OPERATION" = database-migrate ]; then
             npm run migrate

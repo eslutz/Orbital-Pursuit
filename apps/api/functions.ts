@@ -4,11 +4,12 @@ import { openSql } from "./sql.js";
 
 let server: ReturnType<typeof createApp> | undefined;
 export async function handle(req: HttpRequest): Promise<HttpResponseInit> {
-  const { ORIGIN, SQL_HOST, SQL_DATABASE, SQL_USER, SQL_PASSWORD } =
+  const { ORIGIN, SQL_HOST, SQL_TENANT, SQL_DATABASE, SQL_USER, SQL_PASSWORD } =
     process.env;
   if (
     !ORIGIN?.startsWith("https://") ||
     !SQL_HOST ||
+    !SQL_TENANT ||
     !SQL_DATABASE ||
     !SQL_USER ||
     !SQL_PASSWORD
@@ -21,8 +22,14 @@ export async function handle(req: HttpRequest): Promise<HttpResponseInit> {
     openSql({
       server: SQL_HOST,
       database: SQL_DATABASE,
-      user: SQL_USER,
-      password: SQL_PASSWORD,
+      authentication: {
+        type: "azure-active-directory-service-principal-secret",
+        options: {
+          tenantId: SQL_TENANT,
+          clientId: SQL_USER,
+          clientSecret: SQL_PASSWORD,
+        },
+      },
     }),
     new URL(ORIGIN),
     "",

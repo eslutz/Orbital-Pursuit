@@ -7,6 +7,7 @@ import { handle } from "../dist/api/index.mjs";
 Object.assign(process.env, {
   NODE_ENV: "production",
   ORIGIN: "https://example.invalid",
+  SQL_TENANT: "dummy",
   SQL_HOST: "unreachable.invalid",
   SQL_DATABASE: "test",
   SQL_USER: "dummy",
