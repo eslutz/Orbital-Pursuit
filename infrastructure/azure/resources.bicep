@@ -14,7 +14,7 @@ resource site 'Microsoft.Web/staticSites@2024-04-01' = {
   tags: { application: 'Orbital Pursuit', environment: 'production' }
   sku: { name: 'Free', tier: 'Free' }
   properties: {
-    allowConfigFileUpdates: false
+    allowConfigFileUpdates: true
     stagingEnvironmentPolicy: 'Disabled'
   }
 }
