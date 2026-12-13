@@ -1,6 +1,6 @@
 # Orbital Pursuit — Complete game plan
 
-One browser game for keyboard, controllers and touchscreens. Deliver the full four-level campaign, training, responsive interface, global and private competitions, passkeys, verification and Azure infrastructure together. This is the design specification. See [README](README.md) for local play and [Azure operations](AZURE.md) for deployment and cost.
+One browser game for keyboard, controllers and touchscreens. Deliver the full four-level campaign, training, responsive interface, global and private competitions, passkeys, verification and Azure infrastructure together. This is the design specification. See [README](../README.md) for local play and [Azure operations](AZURE.md) for deployment and cost.
 
 ## 1. Design and platform
 

@@ -513,9 +513,18 @@ async function start(asGuest: boolean) {
   hero?.dispose();
   hero = undefined;
   history.pushState({}, "", "/play");
-  game = new Flight(skipped, !!ticket, finish);
+  game = new Flight(skipped, !!ticket, finish, levelReady);
   paused = false;
   skipped = false;
+}
+function levelReady() {
+  const level = game!.s.level;
+  modal(
+    `Ready for level ${level}?`,
+    `<p>The mission clock starts when you select Start level.</p>${btn("startLevel", "Start level", "play", "primary")}`,
+  );
+  $("dialog .dialogTitle button").remove();
+  $('dialog [data-a="startLevel"]').focus();
 }
 function gallery() {
   if (!game) return "";
@@ -595,7 +604,8 @@ function results() {
   );
 }
 function pause() {
-  if (!game || game.s.status !== "flying") return;
+  if (!game || game.s.status !== "flying" || $("dialog [data-a=startLevel]"))
+    return;
   paused = true;
   game.pause();
   app.classList.add("paused");
@@ -718,6 +728,9 @@ async function run(action: string) {
       break;
     case "launch":
       g!.launch();
+      break;
+    case "startLevel":
+      resume();
       break;
     case "retryTraining":
       resume();
@@ -942,7 +955,10 @@ const back = () => {
   if (binding) return;
   if (dialog.open) {
     if (game?.s.status !== "flying" && game) results();
-    else dispatch($("dialog .dialogTitle button").dataset.a!);
+    else {
+      const action = $("dialog .dialogTitle button")?.dataset.a;
+      if (action) dispatch(action);
+    }
   } else if (game) pause();
   else if (isSettingsPage(current())) navigate("settings");
   else if (current() !== "home") navigate("home");

@@ -33,6 +33,7 @@ test("sun and clock advance before movement in tutorials, live missions and retr
   await stationary();
   await exhaust();
   await page.click("dialog [data-a=skip]");
+  await page.getByRole("button", { name: "Start level" }).click();
   await expect(page.locator("#lesson")).toBeHidden();
   await expect(page.locator("#attempt")).toContainText("1/3");
   await stationary();
@@ -58,6 +59,9 @@ test("tutorial defaults, keyboard burns, single exposures, reset and retry", asy
   await expect(page.locator("#lesson")).toContainText("Coast");
   await page.keyboard.up("ArrowRight");
   await page.click("[data-a=skip]");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toContainText("Ready for level 1?");
+  await page.getByRole("button", { name: "Start level" }).click();
   await expect(page.locator("#shots")).toContainText("0/10");
   await expect(page.locator("#fuel")).toHaveText("300 m/s");
   await page.keyboard.down("Space");
@@ -265,6 +269,64 @@ test("flight and exposure telemetry agree at 30, 60 and 120 fps", async ({
   expect(runs[2]).toEqual(runs[0]);
 });
 
+test("face scores stay readable and move outside a compact hard deck", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("op:prefs", JSON.stringify({ assist: true })),
+  );
+  await controlledFlight(page);
+  const result = await page.evaluate(() => {
+    const step = (window as unknown as { advanceFrame: (n: number) => void })
+      .advanceFrame;
+    document.querySelector<HTMLElement>("#skip")!.click();
+    document.querySelector<HTMLElement>("[data-a=start]")!.click();
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "[data-view=radial] canvas",
+    )!;
+    canvas.style.setProperty("width", "300px", "important");
+    canvas.style.setProperty("height", "300px", "important");
+    const c = canvas.getContext("2d")!;
+    const text = c.fillText.bind(c);
+    const arc = c.arc.bind(c);
+    const stroke = c.stroke.bind(c);
+    const labels: { label: string; size: number; x: number; y: number }[] = [];
+    let currentRadius = 0;
+    let hardDeck = 0;
+    c.arc = (x, y, r, begin, end, ccw) => {
+      currentRadius = r;
+      arc(x, y, r, begin, end, ccw);
+    };
+    c.stroke = (path?: Path2D) => {
+      if (c.strokeStyle === "#ff91a8") hardDeck = currentRadius;
+      if (path) stroke(path);
+      else stroke();
+    };
+    c.fillText = (label, x, y) => {
+      if (["#55f997", "#ffdb49", "#ff5e76"].includes(String(c.fillStyle))) {
+        labels.push({
+          label,
+          size: Number(c.font.match(/([\d.]+)px/)?.[1]),
+          x,
+          y,
+        });
+      }
+      text(label, x, y);
+    };
+    step(0);
+    return { labels, hardDeck, width: canvas.clientWidth };
+  });
+  expect(result.width).toBe(300);
+  expect(result.hardDeck).toBeGreaterThan(0);
+  expect(result.hardDeck).toBeLessThan(15);
+  expect(result.labels).toHaveLength(4);
+  for (const label of result.labels) {
+    expect(label.size).toBeGreaterThanOrEqual(10);
+    expect(Math.hypot(label.x, label.y)).toBeGreaterThan(result.hardDeck);
+    expect(label.label).toMatch(/^[^\d+]/);
+  }
+});
+
 test("capture beam fades before the moving score expires", async ({ page }) => {
   await controlledFlight(page);
   const result = await page.evaluate(() => {
@@ -369,7 +431,42 @@ for (const training of [false, true])
   test(`four missions through live keyboard controls · tutorials ${training ? "on" : "off"}`, async ({
     page,
   }) => {
+    if (training)
+      await page.addInitScript(() => {
+        const playing = new Set<AudioBufferSourceNode>();
+        const trace = {
+          decoded: 0,
+          active: () => playing.size,
+        };
+        Object.assign(window, { flightAudio: trace });
+        AudioContext.prototype.decodeAudioData = function (this: AudioContext) {
+          trace.decoded++;
+          return Promise.resolve(this.createBuffer(1, 128, this.sampleRate));
+        };
+        const start = AudioBufferSourceNode.prototype.start;
+        const stop = AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          start.apply(this, args);
+          if (this.loop) playing.add(this);
+        };
+        AudioBufferSourceNode.prototype.stop = function (...args) {
+          stop.apply(this, args);
+          playing.delete(this);
+        };
+      });
     await controlledFlight(page);
+    if (training) {
+      await page.locator("[data-a=start]").click();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as unknown as { flightAudio: { decoded: number } })
+                .flightAudio.decoded,
+          ),
+        )
+        .toBe(9);
+    }
     const events = winningReplay();
     const result = await page.evaluate(
       async ({ events, training }) => {
@@ -390,12 +487,58 @@ for (const training of [false, true])
               for (let i = 0; i < 5; i++) step(8);
               dispatchEvent(new KeyboardEvent("keyup", { code }));
             }
+            if (level === 3) {
+              // Complete the final training objective while a live thrust loop is active.
+              for (
+                let i = 0;
+                i < 2 &&
+                !lesson.querySelector("label")?.textContent?.includes("3 / 3");
+                i++
+              )
+                click("[data-a=next]");
+              if (
+                !lesson.querySelector("label")?.textContent?.includes("3 / 3")
+              )
+                throw Error("Missing the in-plane burn objective");
+              const { active } = (
+                window as unknown as {
+                  flightAudio: { active: () => number };
+                }
+              ).flightAudio;
+              dispatchEvent(
+                new KeyboardEvent("keydown", { code: "ArrowRight" }),
+              );
+              step(1);
+              step(1);
+              if (active() < 2) throw Error("Thrust audio did not start");
+              for (
+                let i = 0;
+                i < 30 && !document.querySelector("dialog")!.open;
+                i++
+              )
+                step(1);
+              dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight" }));
+              if (!document.querySelector("dialog [data-a=startLevel]"))
+                throw Error("The held burn did not finish the tutorial");
+              step(8);
+              if (active() !== 0)
+                throw Error("Flight audio is still looping at Start level");
+            }
             for (
               let i = 0;
               i < 3 && !document.querySelector<HTMLElement>("#lesson")!.hidden;
               i++
             )
               click("[data-a=next]");
+            const time = document.querySelector("#time")!.textContent;
+            const angle = document.querySelector("#catsnow")!.textContent;
+            for (let i = 0; i < 10; i++) step(8);
+            if (
+              document.querySelector("#time")!.textContent !== time ||
+              document.querySelector("#catsnow")!.textContent !== angle
+            )
+              throw Error("The level advanced before Start level");
+            click("dialog [data-a=startLevel]");
             step(0);
           }
           if (!document.querySelector<HTMLElement>("#lesson")!.hidden)
@@ -432,7 +575,7 @@ for (const training of [false, true])
           );
           dispatchEvent(new KeyboardEvent("keyup", { code: "KeyX", key: "x" }));
         };
-        click("[data-a=start]");
+        if (!training) click("[data-a=start]");
         missionStart(1);
         const buttons = [
           "ArrowLeft",

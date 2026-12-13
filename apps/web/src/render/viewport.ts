@@ -75,6 +75,10 @@ function line(
   c.stroke();
 }
 
+function mapFont(size: number) {
+  return "600 " + size + 'px "IBM Plex Mono",Consolas,monospace';
+}
+
 function centerText(
   c: Pen,
   label: string,
@@ -84,12 +88,12 @@ function centerText(
   size: number,
   outline = false,
 ) {
-  c.font = "600 " + size + 'px "IBM Plex Mono",Consolas,monospace';
+  c.font = mapFont(size);
   c.textAlign = "center";
   c.textBaseline = "middle";
   if (outline) {
     c.strokeStyle = "#081a2ef2";
-    c.lineWidth = 3.4;
+    c.lineWidth = Math.min(3.4, size * 0.24);
     c.lineJoin = "round";
     c.strokeText(label, x, y);
   }
@@ -99,7 +103,7 @@ function centerText(
 
 function arcLabel(c: Pen, r: number, size: number) {
   const label = "PHOTOGRAPHY MAXIMUM RANGE · " + RULES.maxRange + " KM";
-  c.font = "600 " + size + 'px "IBM Plex Mono",Consolas,monospace';
+  c.font = mapFont(size);
   c.textAlign = "center";
   c.textBaseline = "bottom";
   const step = (c.measureText("M").width + 0.4) / r;
@@ -374,6 +378,8 @@ function sunBeam(
     0,
   );
   trail.addColorStop(0, "#fef3ac00");
+  trail.addColorStop(0.25, "#fef3ac00");
+  trail.addColorStop(0.65, "#fef3ac25");
   trail.addColorStop(1, "#fef3acb0");
   ring(c, 0, 0, r, trail, 1.5, Math.min(tail, 0), Math.max(tail, 0));
   const light = c.createRadialGradient(r, 0, 0, r, 0, flare);
@@ -485,32 +491,84 @@ function faceDisplay(
   font: number,
   accessible: boolean,
   occupied: LabelBox[],
+  bounds: LabelBox,
 ) {
   const start = cross ? 4 : 0;
-  const radialGap = r > 30 ? r - 8 : Math.max(17, r + 5);
-  for (const f of scan.faces.slice(start, start + 4)) {
-    const t = -Math.atan2(f.normal[cross ? 2 : 1], f.normal[0]);
-    const color = colors[f.quality];
+  const arcRadius = r * 0.88;
+  const labelSize = Math.max(
+    10,
+    Math.min(font, r * (accessible ? 0.19 : 0.24)),
+  );
+  const thickness = Math.min(2.7, r * 0.12);
+  c.font = mapFont(labelSize);
+  const faces = scan.faces.slice(start, start + 4).map((f) => {
+    const angle = -Math.atan2(f.normal[cross ? 2 : 1], f.normal[0]);
     const symbol = accessible
-      ? { green: "✓", yellow: "~", red: "×" }[f.quality]
+      ? { green: "\u2713", yellow: "~", red: "x" }[f.quality]
       : "";
     const label = symbol + (f.gain ? "+" + f.gain : "0");
-    ring(c, 0, 0, radialGap, color, 2.7, t - 0.64, t + 0.64);
-    const width = (label.length * 0.7 + 0.4) * font;
-    const radius =
-      radialGap + Math.max(font * 1.3, Math.abs(Math.cos(t)) * (width / 2 + 6));
-    let place: LabelBox;
-    for (const offset of [0, 0.4, -0.4, 0.6, -0.6, 0]) {
-      place = {
-        x: radius * Math.cos(t + offset),
-        y: radius * Math.sin(t + offset),
-        width,
-        height: font + 4,
-      };
-      if (!occupied.some((previous) => touches(place, previous))) break;
+    return {
+      angle,
+      dx: Math.cos(angle),
+      dy: Math.sin(angle),
+      color: colors[f.quality],
+      label,
+      width: c.measureText(label).width + 5,
+      height: labelSize + 5,
+    };
+  });
+  const insideRadius = r * 0.58;
+  const boxAt = (f: (typeof faces)[number], radius: number): LabelBox => ({
+    x: f.dx * radius,
+    y: f.dy * radius,
+    width: f.width,
+    height: f.height,
+  });
+  const inside = faces.map((f) => boxAt(f, insideRadius));
+  // Use one layout for all four faces; moving only the longest label makes it
+  // harder to associate the score with the right arc as the values change.
+  const useInside = inside.every(
+    (b, i) =>
+      Math.hypot(Math.abs(b.x) + b.width / 2, Math.abs(b.y) + b.height / 2) <=
+        r - 2 && !inside.slice(0, i).some((previous) => touches(previous, b)),
+  );
+  const outsideRadius = Math.max(
+    r + 5 + Math.max(...faces.map((f) => Math.hypot(f.width, f.height) / 2)),
+    Math.max(...faces.map((f) => Math.max(f.width, f.height))) * Math.SQRT1_2 +
+      2,
+  );
+  for (const f of faces) {
+    ring(
+      c,
+      0,
+      0,
+      arcRadius,
+      f.color,
+      thickness,
+      f.angle - 0.64,
+      f.angle + 0.64,
+    );
+    const box = boxAt(f, useInside ? insideRadius : outsideRadius);
+    if (!useInside) {
+      const dx = (bounds.width - box.width) / 2;
+      const dy = (bounds.height - box.height) / 2;
+      box.x = clamp(box.x, bounds.x - dx, bounds.x + dx);
+      box.y = clamp(box.y, bounds.y - dy, bounds.y + dy);
+      // End the leader just before the glyphs so it doesn't reduce contrast.
+      const length = Math.hypot(box.x, box.y);
+      const end = 1 - Math.hypot(box.width, box.height) / (2 * length);
+      if (end * length > arcRadius)
+        line(
+          c,
+          f.dx * arcRadius,
+          f.dy * arcRadius,
+          box.x * end,
+          box.y * end,
+          f.color + "8c",
+        );
     }
-    occupied.push(place!);
-    centerText(c, label, place!.x, place!.y, color, font, true);
+    occupied.push(box);
+    centerText(c, f.label, box.x, box.y, f.color, labelSize, true);
   }
 }
 
@@ -734,8 +792,9 @@ export function drawMap(
       font + 1,
       accessible,
       occupied,
+      { x: -tx, y: -ty, width: w, height: h },
     );
-  satellite(c, 0, 0, false, tiny ? 0.46 : small ? 0.68 : 1);
+  satellite(c, 0, 0, false, Math.min(1, deck / 34));
   const [x, y] = player;
   // Bracket the player when both satellites overlap in one of the 3D projections.
   const psize = tiny ? 0.57 : small ? 0.73 : 1;
