@@ -78,7 +78,8 @@ button {
     color 0.15s,
     border-color 0.15s;
 }
-button:hover:not(:disabled),
+/* Mobile browsers can retain :hover after a tap. Flight controls use .lit. */
+button:hover:not(:disabled):where(:not([data-input])),
 button.on {
   color: white;
   background: #1b4764;
@@ -1183,6 +1184,8 @@ kbd {
   gap: 8px;
 }
 .touch button {
+  -webkit-tap-highlight-color: transparent;
+  transition: none;
   min-height: 0;
   touch-action: none;
   padding: 0;

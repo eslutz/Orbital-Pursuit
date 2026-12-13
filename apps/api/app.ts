@@ -81,7 +81,7 @@ export async function createApp(
     reply.header("Referrer-Policy", "no-referrer");
     reply.header(
       "Content-Security-Policy",
-      "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob:; media-src 'self'; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
     );
     if (prod) reply.header("Strict-Transport-Security", "max-age=31536000");
     if (req.url.startsWith("/api/")) reply.header("Cache-Control", "no-store");

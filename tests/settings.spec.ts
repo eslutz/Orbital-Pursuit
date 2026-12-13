@@ -65,3 +65,33 @@ test("touch diagram follows all five preferences", async ({ page }) => {
   await expect(pad).toBeVisible();
   await expect(preview).toContainText("Always visible");
 });
+
+test("invalid saved settings cannot break or inject the settings page", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "op:prefs",
+      JSON.stringify({
+        size: '56\"><img src=x onerror="window.prefInjected=true">',
+        keys: "broken",
+        pad: [999],
+        touch: "always",
+        lefty: true,
+        quality: { toString: null },
+      }),
+    );
+  });
+  await page.goto("/settings/touch");
+  await expect(page.locator(".touchDiagram")).toBeVisible();
+  await expect(page.locator("[data-pref=size]")).toHaveValue("56");
+  await expect(page.locator("[data-pref=touch]")).toHaveValue("always");
+  await expect(page.locator("[data-pref=lefty]")).toBeChecked();
+  await expect(page.locator("img[src=x]")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (window as any).prefInjected),
+  ).toBeUndefined();
+  await page.click("article [data-a=settings]");
+  await page.click("[data-a=settings-bindings]");
+  await expect(page.locator('[data-a="bind:keys:0"]')).toContainText("←");
+});

@@ -94,6 +94,29 @@ test("touch layout supports two held thrusters, capture, release and rotation", 
   await page.tap("[data-a=guest]");
   await expect(page.locator("#attempt")).toContainText("1/3");
   const cdp = await page.context().newCDPSession(page);
+  const arrow = page.locator('.touch [data-input="1"]');
+  const appearance = () =>
+    arrow.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [css.backgroundColor, css.borderColor, css.color, css.boxShadow];
+    });
+  const idle = await appearance();
+  await arrow.tap();
+  await expect(arrow).not.toHaveClass(/lit/);
+  // Reproduce mobile Safari retaining :hover after touchend.
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector: '.touch [data-input="1"]',
+  });
+  await cdp.send("CSS.forcePseudoState", {
+    nodeId,
+    forcedPseudoClasses: ["hover"],
+  });
+  expect(await appearance()).toEqual(idle);
+  await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
   const points = await page.evaluate(() =>
     ["0", "2", "6"].map((i, id) => {
       const r = document
