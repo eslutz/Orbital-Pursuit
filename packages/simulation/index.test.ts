@@ -213,9 +213,11 @@ it("opens the launch circle progressively, closes it and reverses under opposite
     const key = side === 1 ? Keys.Left : Keys.Right;
     const opposite = side === 1 ? Keys.Right : Keys.Left;
     function hold(mask: number, ticks: number) {
+      const before = s.pos;
       for (let i = 0; i < ticks; i++) step(s, mask);
       const path = predict(s);
-      expect(path[0]).toEqual(s.pos);
+      const anchor = mask ? s.pos : before;
+      path[0].forEach((v, i) => expect(v).toBeCloseTo(anchor[i], 8));
       const gap = path[128][0] - path[0][0];
       expect(path[256][0] - path[0][0]).toBeCloseTo(2 * gap, 7);
       return gap;
@@ -244,12 +246,13 @@ it("stretches lateral forecasts and resizes speed forecasts at all four orbital 
         (-18 * 2 * Math.PI) / RULES.period,
         level === 3 ? 0.008 : 0,
       ];
-      start.hasManeuvered = true;
       for (let i = 0; i < phase; i++) step(start, 0);
       const fly = (key: number) => {
         const s = structuredClone(start);
         for (let i = 0; i < 30; i++) step(s, key);
         expect(s.status).toBe("flying");
+        // Compare the unpowered reference from the same forecast epoch.
+        if (!key) s.lastBurnTick = s.tick;
         return { path: predict(s), speed: Math.hypot(...s.vel) };
       };
       const ref = fly(0);
@@ -338,8 +341,8 @@ it("changes target velocity once and only on the correct missions", () => {
   for (let level = 1; level <= 4; level++) {
     const s = createCampaign(level);
     for (let i = 0; i < 820; i++) step(s, i < 80 ? Keys.Right : 0);
-    expect(s.evaded).toBe(level % 2 === 0);
-    if (s.evaded) {
+    expect(!!s.evasionTick).toBe(level % 2 === 0);
+    if (s.evasionTick) {
       const control = { ...s, level: level - 1 };
       step(s, 0);
       step(control, 0);

@@ -294,7 +294,7 @@ function touchPreview() {
         ? "Always visible"
         : "Shown with touch input";
   return `<div class="previewHeader">Flight preview <span>${mode}</span></div>
-<div class="touchDiagram" style="--preview-size:${prefs.size}" aria-hidden="true">
+<div class="touchDiagram" style="--preview-size:${esc(prefs.size)}" aria-hidden="true">
 <svg viewBox="0 0 600 200" fill="none" stroke="#72c6ff">
 <path d="M0 85H600 M300 0V200" opacity=".23"/>
 <circle cx="300" cy="85" r="72" opacity=".55"/>

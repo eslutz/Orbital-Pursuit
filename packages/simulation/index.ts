@@ -90,12 +90,12 @@ export interface State {
   reason: string;
   pos: Vec;
   vel: Vec;
-  hasManeuvered: boolean;
+  lastBurnTick: number;
   sun: Vec;
   fuel: number;
   secondsLeft: number;
   shots: number;
-  evaded: boolean;
+  evasionTick: number;
   scores: number[];
   faceBonuses: number[];
   score: number;
@@ -139,12 +139,12 @@ export function createCampaign(level = 1): State {
     frame: { x: 18, y: -6, drift: 0 },
     pos: [106, -6, 0],
     vel: [6 * omega, 18 * omega, 0],
-    hasManeuvered: false,
+    lastBurnTick: 0,
     sun: sunlight(level, 0),
     fuel: RULES.fuel,
     secondsLeft: RULES.timeLimit,
     shots: 0,
-    evaded: false,
+    evasionTick: 0,
     scores: Array(mission.faces).fill(0),
     faceBonuses: Array(mission.faces).fill(0),
     score: 0,
@@ -217,15 +217,12 @@ function closestRange(
   }
   return Math.min(endpoints, length(propagator((lo + hi) / 2)(p, v, frame)[0]));
 }
-const future = propagator(RULES.period / 128);
-/** Zero-thrust forecast, deliberately excluding an unannounced target maneuver. */
-export function predict(state: State): Vec[] {
-  if (!state.hasManeuvered) return [];
-  let p = state.pos,
-    v = state.vel,
-    frame = state.frame;
+export const samplesPerOrbit = 128;
+const future = propagator(RULES.period / samplesPerOrbit);
+
+function traceOrbit(p: Vec, v: Vec, frame: OrbitFrame, steps: number) {
   const path = [p];
-  for (let i = 0; i < 256; i++) {
+  for (let i = 0; i < steps; i++) {
     const next = future(p, v, frame);
     frame = next[2];
     p = next[0];
@@ -233,6 +230,62 @@ export function predict(state: State): Vec[] {
     path.push(p);
   }
   return path;
+}
+
+// Gameplay uses relative coordinates. Reconstruct motion in the original
+// map frame by adding back the target's independent HCW solution.
+const stationary: OrbitFrame = { x: 0, y: 0, drift: 0 };
+const origin: Vec = [0, 0, 0];
+function targetImpulse(level: number): Vec {
+  return [
+    -0.005 * velocityScale,
+    0.012 * velocityScale,
+    level === 4 ? 0.01 * velocityScale : 0,
+  ];
+}
+const sumVec = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export function mapMotion(s: State) {
+  const [target, velocity] = s.evasionTick
+    ? propagator((s.tick - s.evasionTick) * dt)(
+        origin,
+        targetImpulse(s.level),
+        stationary,
+      )
+    : [origin, origin];
+  return {
+    target,
+    player: sumVec(s.pos, target),
+    velocity: sumVec(s.vel, velocity),
+  };
+}
+
+function remainingSamples(tick: number) {
+  return Math.ceil(
+    ((missionTicks - tick) * dt * samplesPerOrbit) / RULES.period,
+  );
+}
+export function targetTrack(s: State) {
+  return s.evasionTick
+    ? traceOrbit(
+        origin,
+        targetImpulse(s.level),
+        stationary,
+        remainingSamples(s.evasionTick),
+      )
+    : [];
+}
+/** Fixed world forecast starting at the last effective input. */
+export function predict(s: State) {
+  if (!s.lastBurnTick) return [];
+  const { player, velocity } = mapMotion(s);
+  // A frame can cover multiple ticks. Anchor at the last actual burn,
+  // including taps that ended between rendered frames.
+  const [p, v, frame] = propagator((s.lastBurnTick - s.tick) * dt)(
+    player,
+    velocity,
+    s.frame,
+  );
+  return traceOrbit(p, v, frame, remainingSamples(s.lastBurnTick));
 }
 
 const d = Math.SQRT1_2;
@@ -466,7 +519,7 @@ export function step(s: State, mask: number) {
       RULES.resizeRate * (resize > 0 ? 120 / Math.max(120, length(s.pos)) : 1);
     const factor = Math.exp(resize * duration * rate);
     if (lateral || resize || depth) {
-      s.hasManeuvered = true;
+      s.lastBurnTick = s.tick + 1;
       if (resize)
         s.pos = [s.pos[0] * factor, s.pos[1] * factor, s.pos[2] * factor];
       s.frame = {
@@ -507,11 +560,14 @@ export function step(s: State, mask: number) {
   s.pos = p;
   s.vel = v;
   advanceClock(s);
-  if (!s.evaded && LEVELS[s.level - 1].evasion && range <= RULES.evasionRange) {
-    s.evaded = true;
-    v[0] += 0.005 * velocityScale;
-    v[1] -= 0.012 * velocityScale;
-    if (s.level === 4) v[2] -= 0.01 * velocityScale;
+  if (
+    !s.evasionTick &&
+    LEVELS[s.level - 1].evasion &&
+    range <= RULES.evasionRange
+  ) {
+    s.evasionTick = s.tick;
+    const impulse = targetImpulse(s.level);
+    for (let axis = 0; axis < 3; axis++) v[axis] -= impulse[axis];
   }
   if (range <= RULES.hardDeck) finish(s, "Hard deck breached", false);
   else if (s.fuel <= 0) finish(s, "Fuel exhausted", true);

@@ -68,7 +68,7 @@ const instructions = [
     ],
     [
       "Adjust your orbit",
-      "Speed up to widen the loop or slow down to tighten it. Watch the dashed path and avoid the red circle.",
+      "The pink path shows the target’s new orbit. Adjust your cyan path to follow it. Stay outside the red circle.",
     ],
     [
       "Improve a photo",
@@ -294,7 +294,7 @@ export class Flight {
     const speed = !!(mask & Keys.Up) !== !!(mask & Keys.Down);
     const burn = lateral || speed;
     const cross = !!(mask & Keys.Q) !== !!(mask & Keys.E);
-    const evasion = this.s.evaded;
+    const evasion = this.s.evasionTick;
     if (i === 0 && (l === 2 || l === 4)) {
       this.progress = evasion
         ? 1
@@ -425,11 +425,11 @@ export class Flight {
           (snap ? Keys.Shot : 0);
       if (snap) this.shots--;
       const successfulShot = snap && this.capture();
-      const evaded = this.s.evaded;
+      const evaded = this.s.evasionTick;
       if (!this.tutorial) record(this.log, input);
       step(this.s, input);
-      if (!evaded && this.s.evaded)
-        toast("Target maneuver · trajectory changed");
+      if (!evaded && this.s.evasionTick)
+        toast("Target maneuver · follow the pink path");
       if (snap) {
         this.gallery();
         this.update();
