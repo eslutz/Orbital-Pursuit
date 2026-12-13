@@ -150,6 +150,7 @@ export class Flight {
     skip: boolean,
     public ranked: boolean,
     private onFinish: () => void,
+    private onTutorialEnd: () => void,
   ) {
     this.skip = skip;
     this.begin();
@@ -275,7 +276,7 @@ export class Flight {
       this.tutorial = false;
       this.s = this.saved;
       this.setup();
-
+      this.onTutorialEnd();
       return;
     }
     this.progress = 0;

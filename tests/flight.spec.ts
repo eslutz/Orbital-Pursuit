@@ -33,6 +33,7 @@ test("sun and clock advance before movement in tutorials, live missions and retr
   await stationary();
   await exhaust();
   await page.click("dialog [data-a=skip]");
+  await page.getByRole("button", { name: "Start level" }).click();
   await expect(page.locator("#lesson")).toBeHidden();
   await expect(page.locator("#attempt")).toContainText("1/3");
   await stationary();
@@ -58,6 +59,9 @@ test("tutorial defaults, keyboard burns, single exposures, reset and retry", asy
   await expect(page.locator("#lesson")).toContainText("Coast");
   await page.keyboard.up("ArrowRight");
   await page.click("[data-a=skip]");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toContainText("Ready for level 1?");
+  await page.getByRole("button", { name: "Start level" }).click();
   await expect(page.locator("#shots")).toContainText("0/10");
   await expect(page.locator("#fuel")).toHaveText("300 m/s");
   await page.keyboard.down("Space");
@@ -396,6 +400,15 @@ for (const training of [false, true])
               i++
             )
               click("[data-a=next]");
+            const time = document.querySelector("#time")!.textContent;
+            const angle = document.querySelector("#catsnow")!.textContent;
+            for (let i = 0; i < 10; i++) step(8);
+            if (
+              document.querySelector("#time")!.textContent !== time ||
+              document.querySelector("#catsnow")!.textContent !== angle
+            )
+              throw Error("The level advanced before Start level");
+            click("dialog [data-a=startLevel]");
             step(0);
           }
           if (!document.querySelector<HTMLElement>("#lesson")!.hidden)

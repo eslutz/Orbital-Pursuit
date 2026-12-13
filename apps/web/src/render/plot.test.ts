@@ -6,6 +6,7 @@ import {
   step,
   reset,
   predict,
+  samplesPerOrbit,
   type State,
   type Vec,
 } from "../../../../packages/simulation/index";
@@ -31,7 +32,8 @@ it.each([2, 4])(
     for (let i = 0; i < 80; i++) fly(Keys.Right);
     const initial = sample(plot, s);
     expect(initial.targetPath).toEqual([]);
-    expect(initial.playerPath.length).toBeGreaterThan(256);
+    const forecastEnd = (samplesPerOrbit * 11) / 4;
+    expect(initial.playerPath.length).toBe(forecastEnd + 1);
     for (let i = 0; i < 600 && !s.evasionTick; i++) fly(0);
     expect(s.evasionTick).toBe(s.tick);
     const maneuver = sample(plot, s);
@@ -53,7 +55,7 @@ it.each([2, 4])(
     // Rebuilding a view after a pause or dropped frames cannot move the endpoints.
     const rebuilt = predict(s);
     close(rebuilt[0], initial.playerPath[0]);
-    close(rebuilt.at(-1)!, initial.playerPath.at(-1)!);
+    close(rebuilt[forecastEnd], initial.playerPath.at(-1)!);
     step(s, Keys.Left);
     const correction = sample(plot, s);
     expect(correction.playerPath).not.toBe(initial.playerPath);

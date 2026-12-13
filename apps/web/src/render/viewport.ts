@@ -89,7 +89,7 @@ function centerText(
   c.textBaseline = "middle";
   if (outline) {
     c.strokeStyle = "#081a2ef2";
-    c.lineWidth = 3.4;
+    c.lineWidth = Math.min(3.4, size * 0.24);
     c.lineJoin = "round";
     c.strokeText(label, x, y);
   }
@@ -374,6 +374,8 @@ function sunBeam(
     0,
   );
   trail.addColorStop(0, "#fef3ac00");
+  trail.addColorStop(0.25, "#fef3ac00");
+  trail.addColorStop(0.65, "#fef3ac25");
   trail.addColorStop(1, "#fef3acb0");
   ring(c, 0, 0, r, trail, 1.5, Math.min(tail, 0), Math.max(tail, 0));
   const light = c.createRadialGradient(r, 0, 0, r, 0, flare);
@@ -487,7 +489,10 @@ function faceDisplay(
   occupied: LabelBox[],
 ) {
   const start = cross ? 4 : 0;
-  const radialGap = r > 30 ? r - 8 : Math.max(17, r + 5);
+  const arcRadius = r * 0.88;
+  const labelRadius = r * 0.58;
+  const labelSize = Math.min(font, r * (accessible ? 0.19 : 0.24));
+  const thickness = Math.min(2.7, r * 0.12);
   for (const f of scan.faces.slice(start, start + 4)) {
     const t = -Math.atan2(f.normal[cross ? 2 : 1], f.normal[0]);
     const color = colors[f.quality];
@@ -495,22 +500,16 @@ function faceDisplay(
       ? { green: "✓", yellow: "~", red: "×" }[f.quality]
       : "";
     const label = symbol + (f.gain ? "+" + f.gain : "0");
-    ring(c, 0, 0, radialGap, color, 2.7, t - 0.64, t + 0.64);
-    const width = (label.length * 0.7 + 0.4) * font;
-    const radius =
-      radialGap + Math.max(font * 1.3, Math.abs(Math.cos(t)) * (width / 2 + 6));
-    let place: LabelBox;
-    for (const offset of [0, 0.4, -0.4, 0.6, -0.6, 0]) {
-      place = {
-        x: radius * Math.cos(t + offset),
-        y: radius * Math.sin(t + offset),
-        width,
-        height: font + 4,
-      };
-      if (!occupied.some((previous) => touches(place, previous))) break;
-    }
-    occupied.push(place!);
-    centerText(c, label, place!.x, place!.y, color, font, true);
+    ring(c, 0, 0, arcRadius, color, thickness, t - 0.64, t + 0.64);
+    const x = labelRadius * Math.cos(t);
+    const y = labelRadius * Math.sin(t);
+    occupied.push({
+      x,
+      y,
+      width: (label.length * 0.7 + 0.4) * labelSize,
+      height: labelSize + 2,
+    });
+    centerText(c, label, x, y, color, labelSize, true);
   }
 }
 
@@ -735,7 +734,7 @@ export function drawMap(
       accessible,
       occupied,
     );
-  satellite(c, 0, 0, false, tiny ? 0.46 : small ? 0.68 : 1);
+  satellite(c, 0, 0, false, Math.min(1, deck / 34));
   const [x, y] = player;
   // Bracket the player when both satellites overlap in one of the 3D projections.
   const psize = tiny ? 0.57 : small ? 0.73 : 1;

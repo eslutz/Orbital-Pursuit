@@ -7,6 +7,8 @@ import {
   type Vec,
 } from "../../../../packages/simulation/index";
 
+const playerForecastPoints = (samplesPerOrbit * 11) / 4 + 1;
+
 // Different entry and exit distances keep borderline passes in one band.
 export class RangeBands {
   private mapIndex = 0;
@@ -52,6 +54,8 @@ export class FlightPlot {
         afterOrbit.every((v, i) => Math.abs(v - first[i]) < 1e-6)
       )
         this.playerPath.length = samplesPerOrbit + 1;
+      else if (this.playerPath.length > playerForecastPoints)
+        this.playerPath.length = playerForecastPoints;
       this.burn = s.lastBurnTick;
     }
     if (this.evasion !== s.evasionTick) {

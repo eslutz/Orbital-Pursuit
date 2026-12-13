@@ -64,7 +64,7 @@ Settings include bindings, stick dead zone, touch size and placement, left-hande
 
 - **Sign in** to register a callsign and passkey. Use **Copy code** or **Save** to save the one-time recovery code privately. The text file contains only the code. Without a usable passkey or that code the account cannot be recovered. Use a stable HTTPS hostname for real players. Plain HTTP on another device's LAN IP cannot provide the same passkey flow as localhost.
 - Join a competition before starting a ranked run. Each verified campaign updates the global board and eligible private boards if it beats the account's previous best. Use [leaderboard display](http://localhost:3000/leaderboard/display) for a second monitor.
-- Hosted play uses Azure Static Web Apps Free with managed Functions and an existing Azure SQL free database. See [Azure setup](AZURE.md) for separate migration and runtime credentials. Guests play without an API connection. Rankings refresh on demand.
+- Hosted play uses Azure Static Web Apps Free with managed Functions and an existing Azure SQL free database. See [Azure setup](docs/AZURE.md) for separate migration and runtime credentials. Guests play without an API connection. Rankings refresh on demand.
 
 ## Verification
 
@@ -83,8 +83,9 @@ Browser testing starts an isolated app with an in-memory database on localhost p
 
 ## Documentation
 
-- [Game design, scoring, controls and acceptance checks](GAME_PLAN.md)
-- [Azure resources, CI/CD, free-tier limits and rollback](AZURE.md)
+- [Game design, scoring, controls and acceptance checks](docs/GAME_PLAN.md)
+- [API setup, endpoints and verification](docs/API.md)
+- [Azure resources, CI/CD, free-tier limits and rollback](docs/AZURE.md)
 
 The deployment workflow packages the built game and API. Keep private media, conference audio analysis and the standalone design studies outside the published directory.
 
@@ -92,4 +93,4 @@ The deployment workflow packages the built game and API. Keep private media, con
 
 The source code and documentation are available under the [MIT License](LICENSE). Original artwork, models, recordings and music are excluded from that grant. Third-party assets retain their [individual licenses and credits](assets/licenses/README.md).
 
-See [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md).
+See the [shared contributing guidelines](https://github.com/eslutz/.github/blob/HEAD/CONTRIBUTING.md), [project development notes](docs/DEVELOPMENT.md), and [security policy](SECURITY.md).
