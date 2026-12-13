@@ -14,9 +14,24 @@ concurrency: orbital-production
 jobs:
   validation:
     uses: ./.github/workflows/verify.yml
-  azure:
+  maintenance_approval:
+    name: Approve production maintenance
     needs: validation
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation != 'release'
+    runs-on: ubuntu-latest
+    environment: production-maintenance
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo 'Production maintenance approved'
+
+  azure:
+    needs: [validation, maintenance_approval]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && needs.validation.result == 'success' &&
+      ((inputs.operation == 'release' && needs.maintenance_approval.result == 'skipped') ||
+      (inputs.operation != 'release' && needs.maintenance_approval.result == 'success'))
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 25

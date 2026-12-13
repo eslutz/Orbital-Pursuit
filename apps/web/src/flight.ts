@@ -275,6 +275,7 @@ export class Flight {
     if (skip || ++this.objective >= 3) {
       this.tutorial = false;
       this.s = this.saved;
+      this.pause();
       this.setup();
       this.onTutorialEnd();
       return;
