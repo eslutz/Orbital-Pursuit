@@ -73,7 +73,9 @@ function release(body: Group) {
     mat.dispose();
   });
   for (const texture of dispose) {
-    if (typeof texture.image?.close === "function") texture.image.close();
+    const image: unknown = texture.image;
+    if (typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap)
+      image.close();
     texture.dispose();
   }
 }
