@@ -126,7 +126,7 @@ Show mission success or failure, the reason, thumbnails, points by face, fuel an
 
 ## 9. Audio and accessibility
 
-Use CC0 effects, including the shutter, and an original synthesized thruster. See the asset license inventory for source details. Use an actual camera recording, a soft air jet with a brief release tail, and separate cues for improvement, invalid exposure, tutorial advancement, hard-deck violation and mission completion. Keep the original 36-second Orbital Drift music loop. Normalize cues, avoid stacking thrust loops and start audio only after interaction. Suspend audio when backgrounded.
+Use the isolated shutter on capture, a synthesized thruster and separate CC0 cues for improvement, invalid exposure, tutorial advancement, hard-deck violation and mission completion. Loop the Distant Galaxy mix with bass and sonar every eight 1.2-second bars. See the asset license inventory for source details. Normalize cues, avoid stacking thrust loops and start audio only after interaction. Suspend audio when backgrounded.
 
 Offer mute, master, music and effect levels, resolution, quality, shadows, effects, contrast, text scale, reduced motion, optional status symbols and input customization. Support keyboard focus, accessible menu labels and visual equivalents for audio. Save local settings, with selected profile preferences synchronized across devices.
 
