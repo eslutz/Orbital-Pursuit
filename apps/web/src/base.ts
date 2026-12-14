@@ -209,10 +209,72 @@ export const defaults = {
   ],
   pad: [14, 15, 12, 13, 4, 5, 0, 3, 9],
 };
-export const prefs = {
-  ...structuredClone(defaults),
-  ...read<Partial<typeof defaults>>("prefs", {}),
-};
+export function normalizePrefs(value: unknown): typeof defaults {
+  const result = structuredClone(defaults);
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return result;
+  const source = value as Record<string, unknown>;
+  const ranges = {
+    master: [0, 100],
+    effects: [0, 100],
+    music: [0, 100],
+    resolution: [50, 100],
+    size: [48, 68],
+    opacity: [35, 100],
+    dead: [10, 60],
+  } as const;
+  for (const key of Object.keys(ranges) as (keyof typeof ranges)[]) {
+    const n = source[key];
+    const [min, max] = ranges[key];
+    if (typeof n === "number" && Number.isFinite(n) && n >= min && n <= max)
+      result[key] = n;
+  }
+  for (const key of [
+    "mute",
+    "vibration",
+    "shadows",
+    "fx",
+    "contrast",
+    "large",
+    "reduced",
+    "assist",
+    "lefty",
+  ] as const)
+    if (typeof source[key] === "boolean") result[key] = source[key];
+  if (
+    typeof source.quality === "string" &&
+    ["auto", "low", "medium", "high"].includes(source.quality)
+  )
+    result.quality = source.quality as typeof result.quality;
+  if (
+    typeof source.touch === "string" &&
+    ["auto", "always", "never"].includes(source.touch)
+  )
+    result.touch = source.touch;
+  if (
+    typeof source.position === "string" &&
+    ["edges", "inset"].includes(source.position)
+  )
+    result.position = source.position;
+  if (
+    Array.isArray(source.keys) &&
+    source.keys.length === result.keys.length &&
+    source.keys.every(
+      (key) => typeof key === "string" && /^[A-Za-z0-9]{1,32}$/.test(key),
+    )
+  )
+    result.keys = [...source.keys];
+  if (
+    Array.isArray(source.pad) &&
+    source.pad.length === result.pad.length &&
+    source.pad.every(
+      (button) => Number.isInteger(button) && button >= 0 && button <= 31,
+    )
+  )
+    result.pad = [...source.pad];
+  return result;
+}
+export const prefs = normalizePrefs(read("prefs", {}));
 export function apply() {
   save("prefs", prefs);
   for (const prop of [

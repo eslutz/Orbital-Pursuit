@@ -1,16 +1,23 @@
 import {
+  HZ,
   RULES,
   Keys,
   type State,
   type Preview,
   type Vec,
 } from "../../../../packages/simulation/index";
+import type { Plot } from "./plot";
 import { density, type Quality } from "./survey";
 import { prefs } from "../base";
 
 export interface Viewport {
   canvas: HTMLCanvasElement;
   view: "radial" | "cross" | "perspective";
+}
+
+export interface Capture {
+  tick: number;
+  gain: number;
 }
 
 type Pen = CanvasRenderingContext2D;
@@ -68,6 +75,10 @@ function line(
   c.stroke();
 }
 
+function mapFont(size: number) {
+  return "600 " + size + 'px "IBM Plex Mono",Consolas,monospace';
+}
+
 function centerText(
   c: Pen,
   label: string,
@@ -77,12 +88,12 @@ function centerText(
   size: number,
   outline = false,
 ) {
-  c.font = "600 " + size + 'px "IBM Plex Mono",Consolas,monospace';
+  c.font = mapFont(size);
   c.textAlign = "center";
   c.textBaseline = "middle";
   if (outline) {
     c.strokeStyle = "#081a2ef2";
-    c.lineWidth = 3.4;
+    c.lineWidth = Math.min(3.4, size * 0.24);
     c.lineJoin = "round";
     c.strokeText(label, x, y);
   }
@@ -92,7 +103,7 @@ function centerText(
 
 function arcLabel(c: Pen, r: number, size: number) {
   const label = "PHOTOGRAPHY MAXIMUM RANGE · " + RULES.maxRange + " KM";
-  c.font = "600 " + size + 'px "IBM Plex Mono",Consolas,monospace';
+  c.font = mapFont(size);
   c.textAlign = "center";
   c.textBaseline = "bottom";
   const step = (c.measureText("M").width + 0.4) / r;
@@ -339,6 +350,7 @@ function sunBeam(
   inner: number,
   outer: number,
   small: boolean,
+  clockwise = true,
 ) {
   const core = clamp(r * 0.027, small ? 3.6 : 5, 10);
   const flare = core * (prefs.fx ? 10 : 2.5);
@@ -356,17 +368,20 @@ function sunBeam(
   c.drawImage(penumbra(), -outer, -1.32 * inner, outer, 2.64 * inner);
   c.restore();
   line(c, 0, 0, r, 0, "#ffe69c99", 1);
-  for (let i = 0; i < 20; i++)
-    ring(
-      c,
-      0,
-      0,
-      r,
-      "rgba(254,243,172," + (0.62 - i * 0.03) + ")",
-      1.5,
-      0.037 * i,
-      0.037 * (i + 1),
-    );
+  // The local positive X axis points at the sun. Fade along the chord
+  // from the trailing end of the 80-degree arc to the solar disk.
+  const tail = (clockwise ? -1 : 1) * tau * (80 / 360);
+  const trail = c.createLinearGradient(
+    r * Math.cos(tail),
+    r * Math.sin(tail),
+    r,
+    0,
+  );
+  trail.addColorStop(0, "#fef3ac00");
+  trail.addColorStop(0.25, "#fef3ac00");
+  trail.addColorStop(0.65, "#fef3ac25");
+  trail.addColorStop(1, "#fef3acb0");
+  ring(c, 0, 0, r, trail, 1.5, Math.min(tail, 0), Math.max(tail, 0));
   const light = c.createRadialGradient(r, 0, 0, r, 0, flare);
   for (const [p, col] of [
     [0, "#ffffff"],
@@ -393,6 +408,81 @@ function touches(a: LabelBox, b: LabelBox) {
   );
 }
 
+function trackingLine(c: Pen, [x, y]: XY, age: number) {
+  line(c, 0, 0, x, y, "#66eaffac", 1.2);
+  const distance = Math.hypot(x, y);
+  if (age >= 0.43 || !prefs.fx || prefs.reduced || distance < 2) return;
+
+  // The flash opens from the chaser toward the target, then fades in place.
+  c.save();
+  c.translate(x, y);
+  c.rotate(Math.atan2(-y, -x));
+  c.globalAlpha = Math.min(1, (0.43 - age) / 0.36);
+  const light = c.createLinearGradient(0, 0, distance, 0);
+  light.addColorStop(0, "#eeffff");
+  light.addColorStop(0.28, "#8eefffca");
+  light.addColorStop(0.8, "#84c8ff55");
+  light.addColorStop(1, "#84c8ff00");
+  const spread = Math.min(distance * 0.13, 24);
+  c.beginPath();
+  c.moveTo(0, 0);
+  c.lineTo(distance, -spread);
+  c.lineTo(distance, spread);
+  c.closePath();
+  c.fillStyle = light;
+  c.fill();
+  c.restore();
+}
+
+function floatingPoints(
+  c: Pen,
+  captures: Capture[],
+  tick: number,
+  [x, y]: XY,
+  size: number,
+  w: number,
+  h: number,
+  occupied: LabelBox[],
+  tx: number,
+  ty: number,
+) {
+  if (!captures.length || !prefs.fx || prefs.reduced) return;
+  c.save();
+  // Newest first. Leave enough room for a second shot during the same pass.
+  let ceiling = Infinity;
+  const top = -h / 2 - ty + size;
+  for (const shot of captures) {
+    const age = (tick - shot.tick) / HZ;
+    const label = "+" + shot.gain;
+    const width = (label.length * 0.64 + 0.5) * size;
+    const py = Math.min(ceiling, y - (1.25 + 2.25 * age) * size);
+    if (ceiling < top) break;
+    // Keep the rising text clear of the target and its live side labels.
+    const clearance =
+      (width / 2 + 3.4 * size) * clamp(2.5 - Math.abs(py) / size, 0, 1);
+    const px = (x < 0 ? -1 : 1) * Math.max(Math.abs(x), clearance);
+    const box = {
+      x: clamp(px, (width - w) / 2 - tx, (w - width) / 2 - tx),
+      y: Math.max(py, top),
+      width,
+      height: size + 4,
+    };
+    c.globalAlpha = Math.min(1, (1 - age) / 0.55);
+    centerText(
+      c,
+      label,
+      box.x,
+      box.y,
+      shot.gain ? "#a6f9ff" : "#dbeaff",
+      size,
+      true,
+    );
+    occupied.push(box);
+    ceiling = box.y - box.height;
+  }
+  c.restore();
+}
+
 function faceDisplay(
   c: Pen,
   scan: Preview,
@@ -401,32 +491,84 @@ function faceDisplay(
   font: number,
   accessible: boolean,
   occupied: LabelBox[],
+  bounds: LabelBox,
 ) {
   const start = cross ? 4 : 0;
-  const radialGap = r > 30 ? r - 8 : Math.max(17, r + 5);
-  for (const f of scan.faces.slice(start, start + 4)) {
-    const t = -Math.atan2(f.normal[cross ? 2 : 1], f.normal[0]);
-    const color = colors[f.quality];
+  const arcRadius = r * 0.88;
+  const labelSize = Math.max(
+    10,
+    Math.min(font, r * (accessible ? 0.19 : 0.24)),
+  );
+  const thickness = Math.min(2.7, r * 0.12);
+  c.font = mapFont(labelSize);
+  const faces = scan.faces.slice(start, start + 4).map((f) => {
+    const angle = -Math.atan2(f.normal[cross ? 2 : 1], f.normal[0]);
     const symbol = accessible
-      ? { green: "✓", yellow: "~", red: "×" }[f.quality]
+      ? { green: "\u2713", yellow: "~", red: "x" }[f.quality]
       : "";
     const label = symbol + (f.gain ? "+" + f.gain : "0");
-    ring(c, 0, 0, radialGap, color, 2.7, t - 0.64, t + 0.64);
-    const width = (label.length * 0.7 + 0.4) * font;
-    const radius =
-      radialGap + Math.max(font * 1.3, Math.abs(Math.cos(t)) * (width / 2 + 6));
-    let place: LabelBox;
-    for (const offset of [0, 0.4, -0.4, 0.6, -0.6, 0]) {
-      place = {
-        x: radius * Math.cos(t + offset),
-        y: radius * Math.sin(t + offset),
-        width,
-        height: font + 4,
-      };
-      if (!occupied.some((previous) => touches(place, previous))) break;
+    return {
+      angle,
+      dx: Math.cos(angle),
+      dy: Math.sin(angle),
+      color: colors[f.quality],
+      label,
+      width: c.measureText(label).width + 5,
+      height: labelSize + 5,
+    };
+  });
+  const insideRadius = r * 0.58;
+  const boxAt = (f: (typeof faces)[number], radius: number): LabelBox => ({
+    x: f.dx * radius,
+    y: f.dy * radius,
+    width: f.width,
+    height: f.height,
+  });
+  const inside = faces.map((f) => boxAt(f, insideRadius));
+  // Use one layout for all four faces; moving only the longest label makes it
+  // harder to associate the score with the right arc as the values change.
+  const useInside = inside.every(
+    (b, i) =>
+      Math.hypot(Math.abs(b.x) + b.width / 2, Math.abs(b.y) + b.height / 2) <=
+        r - 2 && !inside.slice(0, i).some((previous) => touches(previous, b)),
+  );
+  const outsideRadius = Math.max(
+    r + 5 + Math.max(...faces.map((f) => Math.hypot(f.width, f.height) / 2)),
+    Math.max(...faces.map((f) => Math.max(f.width, f.height))) * Math.SQRT1_2 +
+      2,
+  );
+  for (const f of faces) {
+    ring(
+      c,
+      0,
+      0,
+      arcRadius,
+      f.color,
+      thickness,
+      f.angle - 0.64,
+      f.angle + 0.64,
+    );
+    const box = boxAt(f, useInside ? insideRadius : outsideRadius);
+    if (!useInside) {
+      const dx = (bounds.width - box.width) / 2;
+      const dy = (bounds.height - box.height) / 2;
+      box.x = clamp(box.x, bounds.x - dx, bounds.x + dx);
+      box.y = clamp(box.y, bounds.y - dy, bounds.y + dy);
+      // End the leader just before the glyphs so it doesn't reduce contrast.
+      const length = Math.hypot(box.x, box.y);
+      const end = 1 - Math.hypot(box.width, box.height) / (2 * length);
+      if (end * length > arcRadius)
+        line(
+          c,
+          f.dx * arcRadius,
+          f.dy * arcRadius,
+          box.x * end,
+          box.y * end,
+          f.color + "8c",
+        );
     }
-    occupied.push(place!);
-    centerText(c, label, place!.x, place!.y, color, font, true);
+    occupied.push(box);
+    centerText(c, f.label, box.x, box.y, f.color, labelSize, true);
   }
 }
 
@@ -435,6 +577,7 @@ function orbitPath(
   path: Vec[],
   project: (p: Vec) => XY,
   small: boolean,
+  target = false,
 ) {
   if (!path.length) return;
   c.save();
@@ -444,10 +587,10 @@ function orbitPath(
     if (!i) c.moveTo(x, y);
     else c.lineTo(x, y);
   });
-  c.setLineDash(small ? [2, 4] : [4, 6]);
+  c.setLineDash(target ? (small ? [4, 3] : [8, 5]) : small ? [2, 4] : [4, 6]);
   c.lineCap = "round";
   c.lineWidth = small ? 1.4 : 1.7;
-  c.strokeStyle = "#71dcf9dc";
+  c.strokeStyle = target ? "#ff93bcec" : "#71dcf9dc";
   c.stroke();
   c.restore();
 }
@@ -461,23 +604,51 @@ function sphere(c: Pen, r: number) {
   ring(c, 0, 0, r, "#ff91a8", 1.2);
 }
 
+// Draw in target-local pixels, but project both fixed world tracks from the
+// same chart origin. Translating the canvas back keeps every dash stationary.
+function projection(view: Viewport["view"], plot: Plot, w: number, h: number) {
+  const perspective = view === "perspective";
+  const k =
+    Math.min(w, h) *
+    Math.min(
+      maxBand / RULES.maxRange,
+      (perspective ? 0.32 : 0.405) / plot.limit,
+    );
+  function screen(point: Vec): XY {
+    const x = point[0] - plot.center[0],
+      y = point[1] - plot.center[1],
+      z = point[2] - plot.center[2];
+    if (!perspective) return [x * k, -k * (view === "cross" ? z : y)];
+    const a = (x + z) * Math.SQRT1_2,
+      b = (x - z) * Math.SQRT1_2;
+    const zc = b * 0.866 + y * 0.5;
+    const scale = k / Math.max(0.5, 1 - (zc * k) / (2 * Math.max(h, w)));
+    return [a * scale, (b * 0.5 - y * 0.866) * scale];
+  }
+  const [tx, ty] = screen(plot.target);
+  function project(point: Vec): XY {
+    const [x, y] = screen(point);
+    return [x - tx, y - ty];
+  }
+  // Intersect the illumination ray with the fixed solar ring.
+  function sunDistance(angle: number) {
+    const radius = Math.min(w, h) * solarRadius;
+    const along = tx * Math.cos(angle) + ty * Math.sin(angle);
+    return (
+      Math.sqrt(radius * radius - tx * tx - ty * ty + along * along) - along
+    );
+  }
+  return { k, tx, ty, project, sunDistance };
+}
+
 function perspectiveMap(
   c: Pen,
   s: State,
-  range: number,
-  path: Vec[],
+  k: number,
+  sunDistance: (angle: number) => number,
   w: number,
   h: number,
 ) {
-  const k = Math.min(w, h) * Math.min(maxBand / RULES.maxRange, 0.366 / range);
-  // Perspective divide on a camera high over the near-right quadrant.
-  const project = ([x, y, z]: Vec): XY => {
-    const a = x * 0.707 + z * 0.707;
-    const b = (x - z) * 0.707;
-    const zc = b * 0.866 + y * 0.5;
-    const scale = k / Math.max(0.01, 1 - (zc * k) / Math.max(h, w));
-    return [a * scale, (b * 0.5 - y * 0.866) * scale];
-  };
   const r = RULES.maxRange * k;
   const rr = RULES.hardDeck * k;
   const bound = c.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
@@ -491,28 +662,26 @@ function perspectiveMap(
     [1, 0, 0],
     [0, 0, 1],
   ]) {
-    const [x, y] = project(a.map((k) => k * 40) as Vec);
+    const [ax, ay, az] = a;
+    const x = (ax + az) * 0.707 * 40 * k,
+      y = ((ax - az) * 0.354 - ay * 0.866) * 40 * k;
     line(c, x * 4, y * 4, -x * 4, -y * 4, "#a3dce840");
   }
   // Project the illumination axis into this view.
-  const ls = project(s.sun);
-  const angle = Math.atan2(ls[1], ls[0]);
-  sunBeam(c, angle, Math.min(w, h) * solarRadius, rr, Math.hypot(w, h), true);
-  orbitPath(c, path, project, true);
-  const player = project(s.pos);
-  line(c, 0, 0, ...player, "#66eaffac", 1.2);
-  sphere(c, rr);
-  return { player, project };
+  const [x, y, z] = s.sun;
+  const angle = Math.atan2((x - z) * 0.354 - y * 0.866, (x + z) * 0.707);
+  sunBeam(c, angle, sunDistance(angle), rr, Math.hypot(w, h), true);
 }
 
 export function drawMap(
   map: Viewport,
   s: State,
   scan: Preview,
-  path: Vec[],
+  plot: Plot,
   quality: Quality,
   mask: number,
   accessible: boolean,
+  captures: Capture[],
 ) {
   const { canvas, view } = map;
   const c = canvas.getContext("2d");
@@ -533,31 +702,28 @@ export function drawMap(
   const small = Math.min(w, h) < 258 || w < 400;
   const tiny = w < 230 || h < 163;
   const font = tiny ? 8 : small ? 9 : clamp(w / 74, 10, 14);
-  let player: XY;
-  let project: (point: Vec) => XY;
-  const occupied: LabelBox[] = [];
-  if (view === "perspective") {
-    ({ player, project } = perspectiveMap(c, s, scan.range, path, w, h));
-  } else {
-    const cross = view === "cross";
-    const axis = cross ? 2 : 1;
-    const k = Math.min(
-      (Math.min(w, h) * maxBand) / RULES.maxRange,
-      (w * 0.4) / Math.max(RULES.maxRange, Math.abs(s.pos[0])),
-      (h * 0.415) / Math.max(RULES.maxRange, Math.abs(s.pos[axis])),
-    );
-    project = ([x, y, z]: Vec): XY => [x * k, -k * (cross ? z : y)];
-    player = project(s.pos);
-    occupied.push({
+  const { k, tx, ty, project, sunDistance } = projection(view, plot, w, h);
+  const player = project(plot.player);
+  const deck = k * RULES.hardDeck;
+  const occupied: LabelBox[] = [
+    {
       x: player[0],
       y: player[1],
       width: small ? 19 : 28,
       height: small ? 10 : 15,
-    });
-    const r = k * RULES.maxRange,
-      deck = k * RULES.hardDeck;
+    },
+  ];
+  const flashAge = captures.length
+    ? (s.tick - captures[0].tick) / HZ
+    : Infinity;
+  if (view === "perspective") {
+    c.translate(tx, ty);
+    perspectiveMap(c, s, k, sunDistance, w, h);
+  } else {
+    const cross = view === "cross";
+    const axis = cross ? 2 : 1;
+    const r = k * RULES.maxRange;
     const sunAngle = -Math.atan2(s.sun[axis], s.sun[0]);
-    const sunRadius = Math.min(w, h) * solarRadius;
     for (let axis = 0; axis < 2; axis++) {
       c.save();
       if (axis) c.rotate(-Math.PI / 2);
@@ -597,18 +763,38 @@ export function drawMap(
         centerText(c, "IN-TRACK +", w / 2 - 48, dy, "#acdcf7b9", label);
       }
     }
+    c.translate(tx, ty);
     if (r >= 70) ring(c, 0, 0, r * 0.6, "#79dfff25", 1);
-    ring(c, 0, 0, sunRadius, "#9edff744", 1);
-    sunBeam(c, sunAngle, sunRadius, deck, Math.hypot(w, h), small);
+    // In cross-track projection the sun reverses at each in-track extremum.
+    sunBeam(
+      c,
+      sunAngle,
+      sunDistance(sunAngle),
+      deck,
+      Math.hypot(w, h),
+      small,
+      !cross || s.sun[1] >= 0,
+    );
     disc(c, 0, 0, r, "#158bd20e");
     ring(c, 0, 0, r, "#3ed6ffba", 1.2);
     if (r > 74 && !tiny) arcLabel(c, r, clamp(r * 0.068, 7, 12));
-    orbitPath(c, path, project, small);
-    line(c, 0, 0, ...player, "#66eaffac", 1.2);
-    sphere(c, deck);
-    faceDisplay(c, scan, cross, deck, font + 1, accessible, occupied);
   }
-  satellite(c, 0, 0, false, tiny ? 0.46 : small ? 0.68 : 1);
+  orbitPath(c, plot.playerPath, project, small);
+  orbitPath(c, plot.targetPath, project, small, true);
+  trackingLine(c, player, flashAge);
+  sphere(c, deck);
+  if (view !== "perspective")
+    faceDisplay(
+      c,
+      scan,
+      view === "cross",
+      deck,
+      font + 1,
+      accessible,
+      occupied,
+      { x: -tx, y: -ty, width: w, height: h },
+    );
+  satellite(c, 0, 0, false, Math.min(1, deck / 34));
   const [x, y] = player;
   // Bracket the player when both satellites overlap in one of the 3D projections.
   const psize = tiny ? 0.57 : small ? 0.73 : 1;
@@ -616,11 +802,25 @@ export function drawMap(
   if (overlap) {
     ring(c, x, y, 13 * psize, cyan, 1.5);
   } else {
-    const [aheadX, aheadY] = project(s.pos.map((p, i) => p + s.vel[i]) as Vec);
+    const [aheadX, aheadY] = project(
+      plot.player.map((p, i) => p + plot.velocity[i]) as Vec,
+    );
     satellite(c, x, y, true, psize, mask, Math.atan2(aheadY - y, aheadX - x));
   }
   const sign = x >= 0 ? 1 : -1;
   const above = y >= 0 ? 1 : -1;
+  floatingPoints(
+    c,
+    captures,
+    s.tick,
+    player,
+    font * 1.2,
+    w,
+    h,
+    occupied,
+    tx,
+    ty,
+  );
   if (!tiny || !overlap) {
     for (const [dx, dy] of [
       [2, 2],
@@ -635,10 +835,14 @@ export function drawMap(
     ]) {
       const ox = clamp(
         x + sign * dx * font,
-        -w / 2 + font * 3.7,
-        w / 2 - font * 3.7,
+        -w / 2 - tx + font * 3.7,
+        w / 2 - tx - font * 3.7,
       );
-      const oy = clamp(y + above * dy * font, -h / 2 + font, h / 2 - font);
+      const oy = clamp(
+        y + above * dy * font,
+        -h / 2 - ty + font,
+        h / 2 - ty - font,
+      );
       if (
         occupied.some((b) =>
           touches(b, { x: ox, y: oy, width: font * 6.1, height: font + 6 }),

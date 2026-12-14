@@ -96,11 +96,23 @@ function home() {
   hero = new Renderer($("#craft"));
   icons();
 }
-function page(title: string, body: string, wide = false) {
+function page(title: string, body: string, wide = false, parent = "home") {
   hero?.dispose();
   hero = undefined;
-  app.innerHTML = `<main class="page">${top("Orbital Pursuit")}<article class="${wide ? "wide" : ""}">${btn("home", "Main menu", "arrow-left", "quiet")}<h2>${esc(title)}</h2>${body}</article></main>`;
+  app.innerHTML = `<main class="page">${top("Orbital Pursuit")}<article class="${wide ? "wide" : ""}">${btn(parent, parent === "settings" ? "Settings" : "Main menu", "arrow-left", "quiet")}<h2>${esc(title)}</h2>${body}</article></main>`;
   icons();
+}
+const settingsPages = {
+  "settings-sound": ["Sound", "volume-2"],
+  "settings-display": ["Display", "maximize"],
+  "settings-accessibility": ["Accessibility", "focus"],
+  "settings-bindings": ["Key bindings", "keyboard"],
+  "settings-controller": ["Controller", "gamepad-2"],
+  "settings-touch": ["Touch controls", "hand"],
+} as const;
+type SettingsPage = keyof typeof settingsPages;
+function isSettingsPage(name: string): name is SettingsPage {
+  return Object.hasOwn(settingsPages, name);
 }
 const routeMap: Record<string, string> = {
   home: "/",
@@ -109,6 +121,12 @@ const routeMap: Record<string, string> = {
   display: "/leaderboard/display",
   rooms: "/competitions",
   settings: "/settings",
+  ...Object.fromEntries(
+    Object.keys(settingsPages).map((key) => [
+      key,
+      key.replace("settings-", "/settings/"),
+    ]),
+  ),
   help: "/help",
   privacy: "/privacy",
 };
@@ -129,6 +147,7 @@ function navigate(name: string, replace = false) {
   else if (name === "rooms") rooms();
   else if (name === "profile") profile();
   else if (name === "settings") settings();
+  else if (isSettingsPage(name)) settings(name);
   else if (name === "privacy")
     page(
       "Privacy",
@@ -149,9 +168,9 @@ function help() {
     .slice(0, 9)
     .map((n, i) => `<div class="row">${n} <kbd>${esc(hint(i))}</kbd></div>`)
     .join("")}</div>
- <h3>Fly the orbit</h3><p>The sun and clock start immediately. Your satellite holds position until your first input. Select the movement prompt to coast without burning fuel. Left pushes you right and Right pushes you left. Up or W speeds you up along your path. Down or S slows you down. In a looping orbit, speed up to widen the loop or slow down to tighten it. Tap to reshape the dotted path. Release to coast. You can also use WASD, a controller’s D-pad or left stick, or the touch arrows. Levels 3 and 4 add Q and E (left and right bumpers) for depth. The target maneuvers once in levels 2 and 4.</p>
- <h3>Photograph the sunlit side</h3><p>Get close and line up between the sun and target. A smaller Chaser–Target–Sun angle (CATS) helps. <b class="green">Green is optimal</b>, <b class="yellow">yellow is valid</b> and <b class="red">red is invalid</b>. Each number shows the points you can add. One image can improve several faces.</p>
- <h3>Make every shot count</h3><p>Each attempt ends after 10 exposures, 12 simulated hours, 300 m/s of fuel or a hard-deck breach. Even invalid shots count. Keep improving after full coverage. Complete every face without crossing the hard deck to advance. Your third failure ends the run. Save fuel and catch brief glints on far panels for bonus points. There is no time bonus.</p>`;
+ <h3>Fly the orbit</h3><p>The sun and clock start immediately. Your satellite holds position until your first input. Select the movement prompt to coast without burning fuel. Hold Right to stretch the dotted orbit left. Hold Left to draw it back into a circle, then keep holding to stretch it right. Up or W speeds you up along your path. Down or S slows you down. In a looping orbit, speed up to widen the loop or slow down to tighten it. Tap to reshape the dotted path. Release to coast. You can also use WASD, a controller’s D-pad or left stick, or the touch arrows. Levels 3 and 4 add Q and E (left and right bumpers) for depth. The target maneuvers once in levels 2 and 4.</p>
+ <h3>Photograph the sunlit side</h3><p>Get close and line up between the sun and target. Keep the Chaser–Target–Sun angle (CATS) under 60°. In levels 1 and 2, aim for a diagonal view 30–60° from the horizontal within 30 km. The bottom face is worth double. <b class="green">Green is optimal</b>, <b class="yellow">yellow is valid</b> and <b class="red">red is invalid</b>. Each number shows the points you can add. One image can improve several faces.</p>
+ <h3>Make every shot count</h3><p>Each attempt ends after 10 exposures, 12 simulated hours, 300 m/s of fuel or a hard-deck breach. Even invalid shots count. Keep improving after full coverage. Complete every face without crossing the hard deck to advance. Your third failure ends the run. Save fuel and catch brief glints on Near Left and Near Right for bonus points. There is no time bonus.</p>`;
 }
 function input(name: string, placeholder: string, pattern = "", length = 40) {
   return `<input autocomplete="off" name="${name}" required maxlength="${length}" aria-label="${placeholder}" placeholder="${placeholder}" ${pattern ? 'pattern="' + pattern + '"' : ""}>`;
@@ -267,7 +286,30 @@ async function refreshBoard() {
 }
 addEventListener("rankrefresh", refreshBoard);
 
-function settings() {
+function touchPreview() {
+  const mode =
+    prefs.touch === "never"
+      ? "Hidden during flight"
+      : prefs.touch === "always"
+        ? "Always visible"
+        : "Shown with touch input";
+  return `<div class="previewHeader">Flight preview <span>${mode}</span></div>
+<div class="touchDiagram" style="--preview-size:${esc(prefs.size)}" aria-hidden="true">
+<svg viewBox="0 0 600 200" fill="none" stroke="#72c6ff">
+<path d="M0 85H600 M300 0V200" opacity=".23"/>
+<circle cx="300" cy="85" r="72" opacity=".55"/>
+<ellipse cx="300" cy="85" rx="109" ry="37" transform="rotate(-18 300 85)" stroke-dasharray="5 6"/>
+<circle cx="300" cy="85" r="17" stroke="#ff879e" fill="#ff67842e"/>
+<path d="M300 85L404 51" opacity=".7"/>
+<path d="M291 85h18" stroke="#ff879e" stroke-width="6"/>
+<path d="M390 51h28" stroke="#83ffff" stroke-width="8"/>
+<rect x="399" y="45" width="10" height="12" fill="#efffff"/>
+</svg>
+${prefs.touch === "never" ? "" : `<div class="touch" inert><div class="dpad">${["←", "→", "↑", "↓"].map((k) => `<button>${k}</button>`).join("")}</div><div class="shoot"><button>Q</button><button>E</button><button>${icon("camera")} Capture</button></div></div>`}
+</div>
+${prefs.touch === "never" ? "" : `<p>Hold ← to stretch the orbit right or → to stretch it left. The opposite arrow closes the loop before reversing it. ↑ speeds up and ↓ slows down. Release to coast. Tap Capture to take a photo. In levels 3 and 4, hold Q to move away or E to move toward you.</p>`}`;
+}
+function settings(section?: SettingsPage) {
   const pref = (
     k: keyof typeof prefs,
     label: string,
@@ -276,14 +318,58 @@ function settings() {
     const value = prefs[k];
     return `<label class="row">${label}${typeof value === "boolean" ? `<input type="checkbox" data-pref="${k}" ${value ? "checked" : ""}>` : typeof value === "number" ? `<input data-pref="${k}" type="range" min="${opts?.[0] ?? 0}" max="${opts?.[1] ?? 100}" value="${value}"><output>${value}</output>` : `<select data-pref="${k}">${opts?.map((o) => `<option ${value === o ? "selected" : ""}>${o}</option>`)}</select>`}</label>`;
   };
-  const content = `<div class="grid"><section><h3>Sound</h3>${pref("mute", "Mute all") + pref("master", "Master") + pref("music", "Music") + pref("effects", "Effects")}
- <h3>Display</h3>${pref("quality", "Quality", ["auto", "low", "medium", "high"]) + pref("resolution", "Resolution %", [50, 100]) + pref("shadows", "Shadows") + pref("fx", "Effects") + pref("contrast", "High contrast") + pref("large", "Larger text") + pref("reduced", "Reduce motion") + pref("assist", "Quality symbols")}</section>
- <section><h3>Controls</h3>${pref("dead", "Stick dead zone %", [10, 60]) + pref("vibration", "Vibration") + pref("touch", "Touch controls", ["auto", "always", "never"]) + pref("size", "Touch size", [48, 68]) + pref("opacity", "Opacity", [35, 100]) + pref("lefty", "Left-handed") + pref("position", "Position", ["edges", "inset"])}
- <p id="padtest">Press a controller button to test.</p>
- <h3>Bindings</h3><p>Select a key or pad button to reassign. Escape cancels.</p>${labels.map((label, i) => `<div class="row">${label}<div>${btn("bind:keys:" + i, esc(shortKey(prefs.keys[i])))} ${i < 9 ? btn("bind:pad:" + i, "Pad " + prefs.pad[i]) : ""}</div></div>`).join("")}</section></div>${btn("defaults", "Restore defaults", "rotate-ccw")} ${btn(game ? "pause" : "home", "Done", "check", "primary")}`;
-  if (game) modal("Settings", content, "pause");
-  else page("Settings", content);
+  const pages: Record<SettingsPage, () => string> = {
+    "settings-sound": () =>
+      pref("mute", "Mute all") +
+      pref("master", "Master") +
+      pref("music", "Music") +
+      pref("effects", "Effects"),
+    "settings-display": () =>
+      pref("quality", "Quality", ["auto", "low", "medium", "high"]) +
+      pref("resolution", "Resolution %", [50, 100]) +
+      pref("shadows", "Shadows") +
+      pref("fx", "Effects"),
+    "settings-accessibility": () =>
+      pref("contrast", "High contrast") +
+      pref("large", "Larger text") +
+      pref("reduced", "Reduce motion") +
+      pref("assist", "Quality symbols"),
+    "settings-controller": () =>
+      pref("dead", "Stick dead zone %", [10, 60]) +
+      pref("vibration", "Vibration") +
+      '<p id="padtest">Press a controller button to test.</p>',
+    "settings-touch": () =>
+      pref("touch", "Touch controls", ["auto", "always", "never"]) +
+      pref("size", "Touch size", [48, 68]) +
+      pref("opacity", "Opacity", [35, 100]) +
+      pref("lefty", "Left-handed") +
+      pref("position", "Position", ["edges", "inset"]) +
+      `<section id="touchPreview">${touchPreview()}</section>`,
+    "settings-bindings": () =>
+      `<section class="keyBindings"><p>Select a key or controller button to reassign. Escape cancels.</p>${labels.map((label, i) => `<div class="row">${label}<div>${btn("bind:keys:" + i, esc(shortKey(prefs.keys[i])))} ${i < 9 ? btn("bind:pad:" + i, "Pad " + prefs.pad[i]) : ""}</div></div>`).join("")}</section>`,
+  };
+  const title = section ? settingsPages[section][0] : "Settings";
+  const content = section
+    ? pages[section]()
+    : `<div class="stack settingsMenu">${Object.entries(settingsPages)
+        .map(([key, [label, glyph]]) =>
+          btn(key, label + icon("chevron-right"), glyph),
+        )
+        .join(
+          "",
+        )}</div><div class="toolbar">${btn("defaults", "Restore defaults", "rotate-ccw", "quiet")}${btn(game ? "pause" : "home", "Done", "check", "primary")}</div>`;
+  if (game)
+    modal(
+      title,
+      content +
+        (section
+          ? btn("settings", "Back to settings", "arrow-left", "quiet")
+          : ""),
+      section ? "settings" : "pause",
+    );
+  else page(title, content, false, section ? "settings" : "home");
 }
+
 function loadPrefs() {
   if (!me) return;
   for (const k of [
@@ -343,6 +429,16 @@ document.addEventListener("input", (e) => {
     Object.assign(prefs, { [k]: v });
     if (el.type === "range") el.nextElementSibling!.textContent = String(v);
     updatePrefs();
+    const preview = $("#touchPreview");
+    if (preview && k === "size")
+      $(".touchDiagram").style.setProperty(
+        "--preview-size",
+        String(prefs.size),
+      );
+    if (preview && k === "touch") {
+      preview.innerHTML = touchPreview();
+      icons();
+    }
   }
   if (el.id === "skip" && !game) skipped = el.checked;
 });
@@ -417,9 +513,18 @@ async function start(asGuest: boolean) {
   hero?.dispose();
   hero = undefined;
   history.pushState({}, "", "/play");
-  game = new Flight(skipped, !!ticket, finish);
+  game = new Flight(skipped, !!ticket, finish, levelReady);
   paused = false;
   skipped = false;
+}
+function levelReady() {
+  const level = game!.s.level;
+  modal(
+    `Ready for level ${level}?`,
+    `<p>The mission clock starts when you select Start level.</p>${btn("startLevel", "Start level", "play", "primary")}`,
+  );
+  $("dialog .dialogTitle button").remove();
+  $('dialog [data-a="startLevel"]').focus();
 }
 function gallery() {
   if (!game) return "";
@@ -490,7 +595,7 @@ function results() {
   modal(
     title,
     `<p>Level ${s.level} · ${s.reason} · ${s.scores.filter(Boolean).length}/${s.scores.length} captured</p>
- <div class="row">${s.score} pts · ${s.shots} shots · ${3 - s.attempt} attempts left</div>
+ <div class="row">${s.score - s.difficultyBonus} / 500 pts${s.difficultyBonus ? " + " + s.difficultyBonus + " bonus" : ""} · ${s.shots} shots · ${3 - s.attempt} attempts left</div>
  <p>Fuel ${(300 - s.fuel).toFixed(1)} m/s used · ${s.fuel.toFixed(1)} remaining<br>Time ${pretty(43200 - s.secondsLeft)} used · ${pretty(s.secondsLeft)} remaining</p>
  ${gallery()}
  ${end ? breakdown({ score: s.total, results: s.results, bonus: s.bonus, id: "", date: "" }) + "<p>" + (lastPersonal ? "Personal best · " : "") + '<span id="verification">' + esc(status + roomStatus) + "</span></p>" : "<p>Banked campaign score · " + (retry ? s.total - s.score : s.total) + " pts</p>"}
@@ -499,7 +604,8 @@ function results() {
   );
 }
 function pause() {
-  if (!game || game.s.status !== "flying") return;
+  if (!game || game.s.status !== "flying" || $("dialog [data-a=startLevel]"))
+    return;
   paused = true;
   game.pause();
   app.classList.add("paused");
@@ -554,9 +660,9 @@ async function run(action: string) {
   if (binding) cancelBinding();
   const g = game;
   if (a in routeMap) {
-    if (g && a === "settings") {
-      pause();
-      settings();
+    if (g && (a === "settings" || isSettingsPage(a))) {
+      if (!paused) pause();
+      settings(a === "settings" ? undefined : a);
       return;
     }
     if (g && a === "help") {
@@ -622,6 +728,9 @@ async function run(action: string) {
       break;
     case "launch":
       g!.launch();
+      break;
+    case "startLevel":
+      resume();
       break;
     case "retryTraining":
       resume();
@@ -846,8 +955,12 @@ const back = () => {
   if (binding) return;
   if (dialog.open) {
     if (game?.s.status !== "flying" && game) results();
-    else dispatch($("dialog .dialogTitle button").dataset.a!);
+    else {
+      const action = $("dialog .dialogTitle button")?.dataset.a;
+      if (action) dispatch(action);
+    }
   } else if (game) pause();
+  else if (isSettingsPage(current())) navigate("settings");
   else if (current() !== "home") navigate("home");
 };
 dialog.oncancel = (e) => {
@@ -891,10 +1004,11 @@ const poll = initInput(
     }
   },
   (assigned) => {
-    if (assigned && $("#padtest")) {
+    if (assigned && $(".keyBindings")) {
+      $("#toast").classList.remove("visible");
       const top = dialog.open ? dialog.scrollTop : window.scrollY;
       updatePrefs();
-      settings();
+      settings("settings-bindings");
       if (dialog.open) dialog.scrollTop = top;
       else window.scrollTo(0, top);
     } else if (game) game.inputChange();
