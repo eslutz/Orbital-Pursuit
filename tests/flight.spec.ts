@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { winningReplay } from "../packages/simulation/winning-fixture";
-import { verifyReplay } from "../packages/simulation/index";
+import { Keys, verifyReplay } from "../packages/simulation/index";
 
 test("sun and clock advance before movement in tutorials, live missions and retries", async ({
   page,
@@ -543,9 +543,9 @@ for (const training of [false, true])
         )
         .toBe(9);
     }
-    const events = winningReplay();
+    const events = winningReplay(!training);
     const result = await page.evaluate(
-      async ({ events, training }) => {
+      async ({ events, training, finishKey }) => {
         const step = (
           window as unknown as { advanceFrame: (n: number) => void }
         ).advanceFrame;
@@ -645,6 +645,12 @@ for (const training of [false, true])
             )
           )
             throw Error("Bonus included in possible face points");
+          if (
+            !document.querySelector<HTMLButtonElement>(
+              ".objectives [data-a=finishMission]",
+            )?.disabled
+          )
+            throw Error("Finish must be disabled before coverage");
           // The reference run begins with a coast before the first burn.
           dispatchEvent(
             new KeyboardEvent("keydown", { code: "KeyX", key: "x" }),
@@ -664,6 +670,15 @@ for (const training of [false, true])
         ];
         const results = [];
         for (const [mask, n] of events) {
+          if (mask === finishKey) {
+            const button = document.querySelector<HTMLButtonElement>(
+              ".objectives [data-a=finishMission]",
+            )!;
+            if (button.disabled)
+              throw Error("Cannot finish after full coverage");
+            button.click();
+            continue;
+          }
           if (mask === 128) {
             results.push(document.querySelector("dialog h2")?.textContent);
             click("[data-a=advance]");
@@ -685,7 +700,7 @@ for (const training of [false, true])
           images: document.querySelectorAll("dialog .thumb img").length,
         };
       },
-      { events, training },
+      { events, training, finishKey: Keys.Finish },
     );
     expect(result.results).toEqual(Array(3).fill("Mission complete"));
     expect(result.final).toContain("Campaign complete");

@@ -170,7 +170,7 @@ function help() {
     .join("")}</div>
  <h3>Fly the orbit</h3><p>The sun and clock start immediately. Your satellite holds position until your first input. Select the movement prompt to coast without burning fuel. Hold Right to stretch the dotted orbit left. Hold Left to draw it back into a circle, then keep holding to stretch it right. Up or W speeds you up along your path. Down or S slows you down. In a looping orbit, speed up to widen the loop or slow down to tighten it. Tap to reshape the dotted path. Release to coast. You can also use WASD, a controller’s D-pad or left stick, or the touch arrows. Levels 3 and 4 add Q and E (left and right bumpers) for depth. The target maneuvers once in levels 2 and 4.</p>
  <h3>Photograph the sunlit side</h3><p>Get close and line up between the sun and target. Keep the Chaser–Target–Sun angle (CATS) under 60°. In levels 1 and 2, aim for a diagonal view 30–60° from the horizontal within 30 km. The bottom face is worth double. <b class="green">Green is optimal</b>, <b class="yellow">yellow is valid</b> and <b class="red">red is invalid</b>. Each number shows the points you can add. One image can improve several faces.</p>
- <h3>Make every shot count</h3><p>Each attempt ends after 10 exposures, 12 simulated hours, 300 m/s of fuel or a hard-deck breach. Even invalid shots count. Keep improving after full coverage. Complete every face without crossing the hard deck to advance. Your third failure ends the run. Save fuel and catch brief glints on Near Left and Near Right for bonus points. There is no time bonus.</p>`;
+ <h3>Make every shot count</h3><p>Each attempt ends after 10 exposures, 12 simulated hours, 300 m/s of fuel or a hard-deck breach. Even invalid shots count. Once you have every face, choose Finish mission to keep your best photos or keep shooting to improve them. Complete every face without crossing the hard deck to advance. Your third failure ends the run. Save fuel and catch brief glints on Near Left and Near Right for bonus points. There is no time bonus.</p>`;
 }
 function input(name: string, placeholder: string, pattern = "", length = 40) {
   return `<input autocomplete="off" name="${name}" required maxlength="${length}" aria-label="${placeholder}" placeholder="${placeholder}" ${pattern ? 'pattern="' + pattern + '"' : ""}>`;
@@ -611,7 +611,7 @@ function pause() {
   app.classList.add("paused");
   modal(
     "Flight paused",
-    `<div class="stack">${btn("resume", "Resume", "play", "primary") + btn("settings", "Settings", "settings-2") + btn("help", "Flight manual", "book-open") + (game.tutorial ? btn("skip", "Skip tutorial", "arrow-right") : btn("reset", "Restart level", "rotate-ccw")) + btn("exit", "Exit campaign", "log-out")}</div>`,
+    `<div class="stack">${btn("resume", "Resume", "play", "primary") + btn("settings", "Settings", "settings-2") + btn("help", "Flight manual", "book-open") + (game.canFinish ? btn("finishMission", "Finish mission", "check") : "") + (game.tutorial ? btn("skip", "Skip tutorial", "arrow-right") : btn("reset", "Restart level", "rotate-ccw")) + btn("exit", "Exit campaign", "log-out")}</div>`,
     "resume",
   );
 }
@@ -712,6 +712,12 @@ async function run(action: string) {
       break;
     case "resume":
       resume();
+      break;
+    case "finishMission":
+      if (g?.canFinish) {
+        if (paused) resume();
+        g.finishEarly();
+      }
       break;
     case "reset":
       pause();
