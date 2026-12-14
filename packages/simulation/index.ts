@@ -4,7 +4,7 @@
  * The server and renderer never have separate definitions of a valid exposure.
  */
 export type Vec = [number, number, number];
-export const RULES_VERSION = "orbit-9";
+export const RULES_VERSION = "orbit-10";
 export const HZ = 60;
 export const TIME_SCALE = 256;
 export const Keys = {
@@ -32,7 +32,8 @@ export const RULES = {
   period: 5734.4, // 22.4 real seconds per cycle, fitted to the coast and shadow.
   thrustPerSecond: 18,
   lateralAcceleration: 3, // km per real second squared
-  resizeRate: 0.48,
+  speedRate: 0.18, // fractional change per real second at normal speeds
+  speedAcceleration: 1.2, // maximum km per real second squared
   fuelPerSecond: 9,
   optimalAngle: 60,
   optimalQuality: 0.72,
@@ -77,6 +78,7 @@ export interface Result {
   difficultyBonus: number;
 }
 interface OrbitFrame {
+  centerY?: number;
   x: number;
   y: number;
   drift: number;
@@ -164,10 +166,10 @@ function propagator(seconds: number) {
     s = Math.sin(a),
     d = 1 - c;
   return (p: Vec, v: Vec, frame: OrbitFrame): [Vec, Vec, OrbitFrame] => {
-    const { x: rx, y: ry, drift } = frame;
-    const next = { x: c * rx - s * ry, y: s * rx + c * ry, drift };
+    const { x: rx, y: ry, drift, centerY = 0 } = frame;
+    const next = { x: c * rx - s * ry, y: s * rx + c * ry, drift, centerY };
     const x = p[0] - rx,
-      y = p[1] - ry,
+      y = p[1] - ry - centerY,
       z = p[2];
     const vx = v[0] - drift + omega * ry,
       vy = v[1] - omega * rx,
@@ -179,7 +181,7 @@ function propagator(seconds: number) {
           x +
           6 * (s - a) * y +
           ((4 * s - 3 * a) * vx - 2 * d * vy) / omega,
-        next.y + (1 + 3 * d) * y + (s * vy + 2 * d * vx) / omega,
+        centerY + next.y + (1 + 3 * d) * y + (s * vy + 2 * d * vx) / omega,
         c * z + (s * vz) / omega,
       ],
       [
@@ -491,7 +493,6 @@ export function step(s: State, mask: number) {
       return;
     }
   }
-  const beforeBurn = s.pos;
   const burns = mask & (s.level > 2 ? 63 : 15);
   if (burns) {
     const firing = (key: number) => Number((burns & key) !== 0);
@@ -512,49 +513,35 @@ export function step(s: State, mask: number) {
       (firing(Keys.Left) - firing(Keys.Right));
     const resize = firing(Keys.Up) - firing(Keys.Down);
     const depth = (delta / 1000) * (firing(Keys.Q) - firing(Keys.E));
-    // Limit outward travel far from the map so a long hold stays recoverable.
-    const rate =
-      RULES.resizeRate * (resize > 0 ? 120 / Math.max(120, length(s.pos)) : 1);
-    const factor = Math.exp(resize * duration * rate);
     if (lateral || resize || depth) {
       s.lastBurnTick = s.tick + 1;
-      if (resize)
-        s.pos = [s.pos[0] * factor, s.pos[1] * factor, s.pos[2] * factor];
+      // Apply a tangential impulse. Moving the loop center opposite the
+      // radius change keeps the current point and the HCW residual intact.
+      const speed = TIME_SCALE * length(s.vel);
+      const change =
+        resize *
+        duration *
+        Math.min(
+          RULES.speedRate,
+          speed > 0 ? RULES.speedAcceleration / speed : 0,
+        );
+      const [dvx, dvy, dvz] = s.vel.map((v) => v * change);
       s.frame = {
-        x: s.frame.x * factor,
-        y: s.frame.y * factor,
-        drift: s.frame.drift * factor + lateral,
+        x: s.frame.x + dvy / omega,
+        y: s.frame.y - dvx / omega,
+        centerY: (s.frame.centerY ?? 0) + dvx / omega,
+        drift: s.frame.drift + lateral,
       };
       s.vel = [
-        s.vel[0] * factor + lateral,
-        s.vel[1] * factor,
-        s.vel[2] * factor + depth,
+        s.vel[0] + dvx + lateral,
+        s.vel[1] + dvy,
+        s.vel[2] + dvz + depth,
       ];
     }
   }
   const [p, v, frame] = coast(s.pos, s.vel, s.frame);
-  let range = closestRange(s.pos, s.vel, p, v, s.frame);
+  const range = closestRange(s.pos, s.vel, p, v, s.frame);
   s.frame = frame;
-  // Sweep the control adjustment as well as the subsequent coast.
-  if (beforeBurn !== s.pos) {
-    const delta: Vec = [
-      s.pos[0] - beforeBurn[0],
-      s.pos[1] - beforeBurn[1],
-      s.pos[2] - beforeBurn[2],
-    ];
-    const squared = dot(delta, delta);
-    if (squared > 0) {
-      const t = clamp(-dot(beforeBurn, delta) / squared);
-      range = Math.min(
-        range,
-        Math.hypot(
-          beforeBurn[0] + t * delta[0],
-          beforeBurn[1] + t * delta[1],
-          beforeBurn[2] + t * delta[2],
-        ),
-      );
-    }
-  }
   s.pos = p;
   s.vel = v;
   advanceClock(s);

@@ -269,6 +269,59 @@ test("flight and exposure telemetry agree at 30, 60 and 120 fps", async ({
   expect(runs[2]).toEqual(runs[0]);
 });
 
+test("alternating speed keys keeps the player and zoom continuous", async ({
+  page,
+}) => {
+  await controlledFlight(page);
+  const result = await page.evaluate(() => {
+    const step = (window as unknown as { advanceFrame: (n: number) => void })
+      .advanceFrame;
+    document.querySelector<HTMLElement>("#skip")!.click();
+    document.querySelector<HTMLElement>("[data-a=start]")!.click();
+    step(0);
+    document.querySelector<HTMLElement>("#launch")!.click();
+    const c = document
+      .querySelector<HTMLCanvasElement>("[data-view=radial] canvas")!
+      .getContext("2d")!;
+    const arc = c.arc.bind(c),
+      stroke = c.stroke.bind(c);
+    let r = 0;
+    const radii = new Set<number>();
+    c.arc = (x, y, radius, a, b, d) => {
+      r = radius;
+      arc(x, y, radius, a, b, d);
+    };
+    c.stroke = (path?: Path2D) => {
+      if (c.strokeStyle === "#ff91a8") radii.add(r);
+      if (path) stroke(path);
+      else stroke();
+    };
+    const range = () =>
+      parseFloat(document.querySelector("#rangenow")!.textContent!);
+    let last = range(),
+      maxJump = 0;
+    for (let i = 0; i < 18; i++) {
+      const code = i % 2 ? "ArrowDown" : "ArrowUp";
+      dispatchEvent(new KeyboardEvent("keydown", { code }));
+      for (let j = 0; j < 60; j += 3) {
+        step(3);
+        const next = range();
+        maxJump = Math.max(maxJump, Math.abs(next - last));
+        last = next;
+      }
+      dispatchEvent(new KeyboardEvent("keyup", { code }));
+    }
+    return {
+      maxJump,
+      zooms: radii.size,
+      fuel: document.querySelector("#fuel")!.textContent,
+    };
+  });
+  expect(result.zooms).toBe(1);
+  expect(result.maxJump).toBeLessThan(0.5);
+  expect(result.fuel).toContain("138 m/s");
+});
+
 test("only eligible faces show arcs and gains outside the inner scoring ring", async ({
   page,
 }) => {
