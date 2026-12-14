@@ -258,13 +258,16 @@ it("stretches lateral forecasts and resizes speed forecasts at all four orbital 
       for (const key of [Keys.Left, Keys.Right, Keys.Up, Keys.Down]) {
         const actual = fly(key);
         const direction = key === Keys.Left ? 1 : key === Keys.Right ? -1 : 0;
-        const scale =
-          key === Keys.Up
-            ? Math.exp(0.24)
-            : key === Keys.Down
-              ? Math.exp(-0.24)
-              : 1;
-        if (!direction) expect(actual.speed).toBeCloseTo(ref.speed * scale, 10);
+        if (!direction) {
+          const sign = key === Keys.Up ? 1 : -1;
+          expect(sign * (actual.speed - ref.speed)).toBeGreaterThan(0);
+          // The forecast starts nearby and diverges over the next half orbit.
+          const separation = (i: number) =>
+            Math.hypot(...actual.path[i].map((v, j) => v - ref.path[i][j]));
+          expect(separation(0)).toBeLessThan(0.2);
+          expect(separation(64)).toBeGreaterThan(separation(0));
+          continue;
+        }
         expect(actual.path.length).toBeGreaterThan(1);
         let error = 0;
         actual.path.forEach((p, i) => {
@@ -275,7 +278,7 @@ it("stretches lateral forecasts and resizes speed forecasts at all four orbital 
           p.forEach((v, j) => {
             error = Math.max(
               error,
-              Math.abs(v - ref.path[i][j] * scale - (j === 0 ? shift : 0)),
+              Math.abs(v - ref.path[i][j] - (j === 0 ? shift : 0)),
             );
           });
         });
@@ -283,6 +286,35 @@ it("stretches lateral forecasts and resizes speed forecasts at all four orbital 
       }
     }
 });
+
+it.each([15, 30, 60, 120])(
+  "keeps motion continuous when reversing speed every %i ticks",
+  (hold) => {
+    for (const first of [Keys.Up, Keys.Down]) {
+      const s = createCampaign();
+      let maxError = 0;
+      for (let i = 0; i < 18 * HZ; i++) {
+        const p = s.pos,
+          v = s.vel;
+        step(
+          s,
+          Math.floor(i / hold) % 2
+            ? first === Keys.Up
+              ? Keys.Down
+              : Keys.Up
+            : first,
+        );
+        // Compare with travel at the previous velocity. Allow for acceleration and curvature.
+        const error = Math.hypot(
+          ...s.pos.map((x, j) => x - p[j] - (v[j] * TIME_SCALE) / HZ),
+        );
+        maxError = Math.max(maxError, error);
+      }
+      expect(maxError).toBeLessThan(0.001);
+      expect(s.status).toBe("flying");
+    }
+  },
+);
 
 it("delivers 18 m/s of cross-track thrust per second at a fuel rate of 9", () => {
   const full = createCampaign(3);
@@ -480,9 +512,9 @@ it("can win all four levels with only legal control inputs and without retry pen
   const events = winningReplay();
   const won = verifyReplay(events);
   expect(won.status).toBe("won");
-  expect(won.results.map((x) => x.score)).toEqual([482, 415, 473.5, 421]);
-  expect(won.bonus).toBe(19);
-  expect(won.total).toBe(1811);
+  expect(won.results.map((x) => x.score)).toEqual([500, 412, 491.5, 389.5]);
+  expect(won.bonus).toBe(80);
+  expect(won.total).toBe(1873);
   expect(
     verifyReplay([
       [Keys.Up, 140],

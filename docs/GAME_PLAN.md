@@ -27,7 +27,7 @@ Use one fixed difficulty with the same initial conditions for every ranked playe
 
 ## 3. Controls and lifecycle
 
-Normalize all devices to the same hold-to-fire actions. The opening loop is circular. Hold Right to progressively stretch the forecast left or Left to stretch it right. Lateral thrust changes the horizontal drift of each successive orbit. Opposite thrust first closes the loop, then stretches it the other way. Up increases speed and enlarges the orbit. Down reduces speed and shrinks the orbit. Scale position and velocity together about the target so the forecast retains its shape. Support simultaneous input and short taps. Stop thrust on release and continue along the projected orbit. No automatic braking, aiming or device-specific assistance.
+Normalize all devices to the same hold-to-fire actions. The opening loop is circular. Hold Right to progressively stretch the forecast left or Left to stretch it right. Lateral thrust changes the horizontal drift of each successive orbit. Opposite thrust first closes the loop, then stretches it the other way. Up increases speed and enlarges the orbit. Down reduces speed and shrinks the orbit. Apply thrust along the current velocity and shift the loop center to keep the current position continuous. Only flight along the orbit changes position. Support simultaneous input and short taps. Stop thrust on release and continue along the projected orbit. No automatic braking, aiming or device-specific assistance.
 
 | Action | Keyboard | Standard controller | Touch |
 |---|---|---|---|
@@ -56,7 +56,7 @@ Start with a clockwise circular loop centered 88 km to the right of the target. 
 | Starting velocity | (−6.57, −19.72, 0) m/s |
 | Orbital period | 5,734.4 simulated seconds (22.4 real seconds) |
 | Lateral acceleration | 3 km per real second squared, adding 67.2 km of drift per revolution per second held |
-| Orbit resizing | Exponential rate ±0.48 per real second, with slower growth beyond 120 km |
+| Orbit resizing | Tangential acceleration of 18% of current speed per real second, capped at 1.2 km per real second squared |
 | Cross-track velocity change | 18 m/s per real second per thruster |
 | Fuel consumption | 9 m/s of budget per real second per thruster |
 | Mission fuel | 300 m/s per level with carryover disabled |
