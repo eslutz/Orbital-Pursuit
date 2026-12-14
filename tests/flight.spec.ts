@@ -269,7 +269,7 @@ test("flight and exposure telemetry agree at 30, 60 and 120 fps", async ({
   expect(runs[2]).toEqual(runs[0]);
 });
 
-test("face scores stay readable and move outside a compact hard deck", async ({
+test("scoring arcs are separate from the hard deck and scores sit outside", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -293,12 +293,15 @@ test("face scores stay readable and move outside a compact hard deck", async ({
     const labels: { label: string; size: number; x: number; y: number }[] = [];
     let currentRadius = 0;
     let hardDeck = 0;
+    const scoringRadii: number[] = [];
     c.arc = (x, y, r, begin, end, ccw) => {
       currentRadius = r;
       arc(x, y, r, begin, end, ccw);
     };
     c.stroke = (path?: Path2D) => {
       if (c.strokeStyle === "#ff91a8") hardDeck = currentRadius;
+      if (["#55f997", "#ffdb49", "#ff5e76"].includes(String(c.strokeStyle)))
+        scoringRadii.push(currentRadius);
       if (path) stroke(path);
       else stroke();
     };
@@ -314,11 +317,14 @@ test("face scores stay readable and move outside a compact hard deck", async ({
       text(label, x, y);
     };
     step(0);
-    return { labels, hardDeck, width: canvas.clientWidth };
+    return { labels, hardDeck, scoringRadii, width: canvas.clientWidth };
   });
   expect(result.width).toBe(300);
   expect(result.hardDeck).toBeGreaterThan(0);
   expect(result.hardDeck).toBeLessThan(15);
+  expect(result.scoringRadii).toHaveLength(4);
+  for (const radius of result.scoringRadii)
+    expect(radius).toBeLessThan(result.hardDeck * 0.75);
   expect(result.labels).toHaveLength(4);
   for (const label of result.labels) {
     expect(label.size).toBeGreaterThanOrEqual(10);
