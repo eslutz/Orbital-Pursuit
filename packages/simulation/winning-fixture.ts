@@ -51,12 +51,16 @@ const missions = [
     ],
   },
 ];
-export function winningReplay(): Replay {
+export function winningReplay(finishEarly = false): Replay {
   const events: Replay = [];
   for (const { burns, captures } of missions) {
     if (events.length) record(events, Keys.Advance);
     const shots = captures.slice();
-    for (let tick = shots.at(-1)! - 12; shots.length < 10; tick -= 12)
+    for (
+      let tick = shots.at(-1)! - 12;
+      !finishEarly && shots.length < 10;
+      tick -= 12
+    )
       if (!shots.includes(tick)) shots.splice(-1, 0, tick);
     for (let tick = 0; tick <= shots.at(-1)!; tick++) {
       let mask = shots.includes(tick) ? Keys.Shot : 0;
@@ -64,6 +68,7 @@ export function winningReplay(): Replay {
         if (tick >= start && tick < start + n) mask |= action;
       record(events, mask);
     }
+    if (finishEarly) record(events, Keys.Finish);
   }
   return events;
 }

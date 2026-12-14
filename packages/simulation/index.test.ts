@@ -525,6 +525,16 @@ it("can win all four levels with only legal control inputs and without retry pen
   ).toBe(won.total);
 });
 
+it("accepts early completion only after full coverage and banks unused exposures", () => {
+  const replay = winningReplay(true);
+  const won = verifyReplay(replay);
+  expect(won.status).toBe("won");
+  expect(won.results.map((r) => r.shots)).toEqual([3, 3, 6, 8]);
+  expect(won.results.every((r) => r.success && r.secondsLeft > 0)).toBe(true);
+  expect(() => verifyReplay([[Keys.Finish, 1], ...replay])).toThrow(
+    "Invalid replay command",
+  );
+});
 it("rejects malformed, impossible, truncated and extended ranked replays", () => {
   for (const ev of [
     null,

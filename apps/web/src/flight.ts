@@ -4,6 +4,8 @@ import {
   preview,
   advance,
   reset,
+  finishMission,
+  canFinishMission,
   record,
   Keys,
   LEVELS,
@@ -196,7 +198,7 @@ export class Flight {
  <div id="lesson" ${this.tutorial ? "" : "hidden"}></div></section>
  <section class="cam"><h3>Camera ${btn("zoom", "Auto zoom", "focus", "zoom")}</h3><div id="grade"></div>
  <div class="feed"><div id="sensor"></div><canvas aria-label="Camera feed" id="camera"></canvas></div></section>
- <section class="objectives"><h3>Mission objectives</h3>${this.tutorial ? "" : btn("reset", "Reset level", "rotate-ccw", "reset")}
+ <section class="objectives"><h3>Mission objectives</h3>${this.tutorial ? "" : btn("finishMission", "Finish mission", "check", "mission-action") + btn("reset", "Reset level", "rotate-ccw", "mission-action reset")}
  <div class="metrics">${instrument("faces", "Photos · " + s.scores.length + " faces", s.scores.length)}
  ${instrument("shots", "Camera · 10 shots", 10)}
  ${instrument("fuel", "Fuel budget · 300 m/s")}
@@ -334,6 +336,14 @@ export class Flight {
   }
   shoot() {
     if (this.s.status === "flying") this.shots++;
+  }
+  get canFinish() {
+    return !this.tutorial && canFinishMission(this.s);
+  }
+  finishEarly() {
+    if (this.tutorial || !finishMission(this.s)) return;
+    record(this.log, Keys.Finish);
+    this.end();
   }
   restart() {
     if (this.tutorial) return;
@@ -489,6 +499,15 @@ export class Flight {
     const s = this.s,
       p = preview(s),
       count = s.scores.filter(Boolean).length;
+    const finishButton = $<HTMLButtonElement>(
+      ".objectives [data-a=finishMission]",
+    );
+    if (finishButton) {
+      finishButton.disabled = !this.canFinish;
+      finishButton.title = this.canFinish
+        ? "Keep your best photos and end this mission"
+        : "Capture every face to finish early";
+    }
     const info = (id: string, val: string, percent: number, sub: string) => {
       setText(id, val);
       const bar = $("#" + id + "bar");

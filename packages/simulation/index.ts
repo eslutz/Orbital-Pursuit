@@ -18,6 +18,7 @@ export const Keys = {
   Advance: 128,
   Reset: 256,
   Wait: 512,
+  Finish: 1024,
 } as const;
 export type Keys = (typeof Keys)[keyof typeof Keys];
 export const RULES = {
@@ -415,8 +416,16 @@ export function preview(state: State): Preview {
   };
 }
 
+export function canFinishMission(s: State) {
+  return s.status === "flying" && s.scores.every((x) => x > 0);
+}
+export function finishMission(s: State) {
+  if (!canFinishMission(s)) return false;
+  finish(s, "Photos accepted", true);
+  return true;
+}
 function finish(s: State, reason: string, allowSuccess: boolean) {
-  const success = allowSuccess && s.scores.every((x) => x > 0);
+  const success = allowSuccess && canFinishMission(s);
   s.reason = reason;
   s.status = success
     ? s.level === LEVELS.length
@@ -593,6 +602,8 @@ export function verifyReplay(events: unknown): State {
       advance(s);
     } else if (mask === Keys.Reset && n === 1 && s.status === "flying") {
       reset(s);
+    } else if (mask === Keys.Finish && n === 1) {
+      if (!finishMission(s)) throw new Error("Invalid replay command");
     } else {
       ticks += n;
       // A single compressed wait is legal only at the beginning of an attempt.
