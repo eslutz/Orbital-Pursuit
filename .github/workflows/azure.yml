@@ -48,7 +48,7 @@ jobs:
       SQL_DATABASE: ${{ vars.SQL_DATABASE }}
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -60,7 +60,7 @@ jobs:
           id=$(az sql db show -g "$SQL_RESOURCE_GROUP" -s "$SQL_SERVER" -n "$SQL_DATABASE" --query id -o tsv)
           az rest --method get --url "https://management.azure.com${id}?api-version=2023-08-01" |
             jq -e '.properties | .useFreeLimit == true and .freeLimitExhaustionBehavior == "AutoPause"'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: startsWith(inputs.operation, 'database-')
         with:
           node-version-file: .nvmrc
