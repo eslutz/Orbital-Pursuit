@@ -559,12 +559,20 @@ function sphere(c: Pen, r: number) {
 function projection(view: Viewport["view"], plot: Plot, w: number, h: number) {
   const perspective = view === "perspective";
   const shortSide = Math.min(w, h);
+  const axis = view === "cross" ? 2 : 1;
+  const verticalExtent = Math.max(
+    Math.abs(plot.player[axis] - plot.center[axis]),
+    Math.abs(plot.target[axis] - plot.center[axis]),
+  );
+  // Fit vertical motion in 25 km steps while leaving space for the marker.
+  const verticalBand = Math.max(25, Math.ceil(verticalExtent / 25) * 25);
   const k = perspective
     ? shortSide * Math.min(maxBand / RULES.maxRange, 0.32 / plot.limit)
     : Math.min(
         (shortSide * 0.3) / RULES.maxRange,
+        (shortSide * 0.9) / plot.limit,
         (w * 0.46) / plot.limit,
-        (h * 0.8) / plot.limit,
+        (h * 0.43) / verticalBand,
       );
   function screen(point: Vec): XY {
     const x = point[0] - plot.center[0],
