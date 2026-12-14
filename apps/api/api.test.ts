@@ -53,7 +53,14 @@ afterAll(async () => {
 });
 
 it("accepts only same-origin JSON mutations and protects authenticated data", async () => {
-  expect((await call("health")).json()).toEqual({ ok: true });
+  const health = await call("health");
+  expect(health.json()).toEqual({ ok: true });
+  expect(health.headers["content-security-policy"]).toContain(
+    "script-src 'self'",
+  );
+  expect(health.headers["content-security-policy"]).toContain(
+    "form-action 'self'",
+  );
   expect((await call("me")).json()).toBeNull();
   expect((await call("runs/start", "", {})).statusCode).toBe(401);
   expect(

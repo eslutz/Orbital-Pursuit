@@ -10,11 +10,11 @@ Use a single HTTPS origin for the built app and the API. The production host nam
 - When `SQL_CONNECTION_STRING` is absent, `npm start` saves game data in `.orbital.local/` and `npm run api` uses disposable PGlite in memory. Avoid running two standalone processes against the same data directory. The device may retain a passkey after a disposable test account is gone.
 - For SQL Server development use a dedicated local test database. Managed Functions receive SQL_HOST, SQL_DATABASE, SQL_USER, SQL_PASSWORD and an HTTPS ORIGIN through Static Web App settings.
 
-Use Flyway Community via `npm run migrate` with FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD before the first Azure release. Local PGlite applies its own migrations on startup. See [Azure setup](../../AZURE.md).
+Use Flyway Community via `npm run migrate` with FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD before the first Azure release. Local PGlite applies its own migrations on startup. See [Azure setup](AZURE.md).
 
 ## API contract
 
-The shared typed browser wrapper is in `client.ts`. All API calls are under `/api`. Send JSON for POSTs with the exact configured Origin. Session cookies are HTTP-only. Failures return a JSON message with the HTTP status.
+The shared typed browser wrapper is in [client.ts](../apps/api/client.ts). All API calls are under `/api`. Send JSON for POSTs with the exact configured Origin. Session cookies are HTTP-only. Failures return a JSON message with the HTTP status.
 
 | Route                                         | Purpose                                                                                           |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
