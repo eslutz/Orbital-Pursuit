@@ -213,10 +213,9 @@ it("opens the launch circle progressively, closes it and reverses under opposite
     const key = side === 1 ? Keys.Left : Keys.Right;
     const opposite = side === 1 ? Keys.Right : Keys.Left;
     function hold(mask: number, ticks: number) {
-      const before = s.pos;
       for (let i = 0; i < ticks; i++) step(s, mask);
       const path = predict(s);
-      const anchor = mask ? s.pos : before;
+      const anchor = s.pos;
       path[0].forEach((v, i) => expect(v).toBeCloseTo(anchor[i], 8));
       const gap = path[128][0] - path[0][0];
       expect(path[256][0] - path[0][0]).toBeCloseTo(2 * gap, 7);

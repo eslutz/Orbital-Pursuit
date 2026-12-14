@@ -269,7 +269,7 @@ test("flight and exposure telemetry agree at 30, 60 and 120 fps", async ({
   expect(runs[2]).toEqual(runs[0]);
 });
 
-test("scoring arcs are separate from the hard deck and scores sit outside", async ({
+test("only eligible faces show arcs and gains outside the inner scoring ring", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -317,18 +317,35 @@ test("scoring arcs are separate from the hard deck and scores sit outside", asyn
       text(label, x, y);
     };
     step(0);
-    return { labels, hardDeck, scoringRadii, width: canvas.clientWidth };
+
+    const initialCount = labels.length + scoringRadii.length;
+    document.querySelector<HTMLElement>("#launch")!.click();
+    dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight" }));
+    for (let t = 0; t < 80; t += 5) step(5);
+    dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight" }));
+    for (let t = 80; t < 500; t += 5) step(5);
+    labels.length = scoringRadii.length = 0;
+    step(1);
+    return {
+      initialCount,
+      labels,
+      hardDeck,
+      scoringRadii,
+      width: canvas.clientWidth,
+    };
   });
   expect(result.width).toBe(300);
   expect(result.hardDeck).toBeGreaterThan(0);
-  expect(result.hardDeck).toBeLessThan(15);
-  expect(result.scoringRadii).toHaveLength(4);
+  expect(result.initialCount).toBe(0);
+  expect(result.scoringRadii).toHaveLength(2);
   for (const radius of result.scoringRadii)
-    expect(radius).toBeLessThan(result.hardDeck * 0.75);
-  expect(result.labels).toHaveLength(4);
+    expect(radius).toBeLessThan(result.hardDeck * 0.55);
+  expect(result.labels).toHaveLength(2);
   for (const label of result.labels) {
     expect(label.size).toBeGreaterThanOrEqual(10);
-    expect(Math.hypot(label.x, label.y)).toBeGreaterThan(result.hardDeck);
+    expect(Math.hypot(label.x, label.y)).toBeGreaterThan(
+      result.scoringRadii[0],
+    );
     expect(label.label).toMatch(/^[^\d+]/);
   }
 });

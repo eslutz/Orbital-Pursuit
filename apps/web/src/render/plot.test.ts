@@ -37,14 +37,15 @@ it.each([2, 4])(
     for (let i = 0; i < 600 && !s.evasionTick; i++) fly(0);
     expect(s.evasionTick).toBe(s.tick);
     const maneuver = sample(plot, s);
-    expect(maneuver.playerPath).toBe(initial.playerPath);
+    close(maneuver.playerPath[0], maneuver.player);
     close(maneuver.target, [0, 0, 0]);
     close(maneuver.targetPath[0], maneuver.target);
     // Two samples of a 128-point orbit take exactly 21 simulation ticks.
     for (let i = 1; i <= 6; i++) {
       for (let t = 0; t < 21; t++) fly(0);
       const frame = sample(plot, s);
-      expect(frame.playerPath).toBe(initial.playerPath);
+      close(frame.playerPath[0], frame.player);
+      close(frame.playerPath[12], maneuver.playerPath[12 + i * 2]);
       expect(frame.targetPath).toBe(maneuver.targetPath);
       close(frame.target, frame.targetPath[i * 2]);
       close(frame.player, control.pos);
@@ -52,13 +53,12 @@ it.each([2, 4])(
       expect(Math.hypot(...frame.target)).toBeGreaterThan(0);
       expect(frame.target[2] !== 0).toBe(level === 4);
     }
-    // Rebuilding a view after a pause or dropped frames cannot move the endpoints.
     const rebuilt = predict(s);
-    close(rebuilt[0], initial.playerPath[0]);
-    close(rebuilt[forecastEnd], initial.playerPath.at(-1)!);
+    close(rebuilt[0], sample(plot, s).player);
+    close(rebuilt[forecastEnd], sample(plot, s).playerPath.at(-1)!);
     step(s, Keys.Left);
     const correction = sample(plot, s);
-    expect(correction.playerPath).not.toBe(initial.playerPath);
+    expect(correction.playerPath.at(-1)).not.toEqual(rebuilt[forecastEnd]);
     expect(correction.targetPath).toBe(maneuver.targetPath);
     for (let i = 0; i < 21; i++) step(s, 0);
     close(sample(plot, s).player, correction.playerPath[2]);
@@ -72,7 +72,7 @@ it.each([2, 4])(
   },
 );
 
-it("keeps dash origins and endpoints fixed through coast, shutter and opposing thrusters", () => {
+it("rolls the forecast forward through coast, shutter and opposing thrusters", () => {
   const plot = new FlightPlot(),
     s = createCampaign();
   expect(sample(plot, s).playerPath).toEqual([]);
@@ -81,7 +81,10 @@ it("keeps dash origins and endpoints fixed through coast, shutter and opposing t
   expect(path.length).toBe(129);
   for (const key of [0, Keys.Shot, Keys.Left | Keys.Right, Keys.Q]) {
     step(s, key);
-    expect(sample(plot, s).playerPath).toBe(path);
+    const frame = sample(plot, s);
+    close(frame.playerPath[0], frame.player);
+    expect(frame.playerPath[0]).not.toEqual(path[0]);
+    close(frame.playerPath.at(-1)!, frame.player);
   }
 });
 

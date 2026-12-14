@@ -7,7 +7,7 @@ import {
   type Vec,
 } from "../../../../packages/simulation/index";
 
-const playerForecastPoints = (samplesPerOrbit * 11) / 4 + 1;
+const forecastSteps = (samplesPerOrbit * 11) / 4;
 
 // Different entry and exit distances keep borderline passes in one band.
 export class RangeBands {
@@ -36,28 +36,17 @@ export class RangeBands {
 }
 
 export class FlightPlot {
-  private burn = 0;
   private evasion = 0;
-  private playerPath: Vec[] = [];
   private targetPath: Vec[] = [];
   private center: Vec = [0, 0, 0];
   readonly bands = new RangeBands();
 
   sample(s: State, range: number) {
-    if (this.burn !== s.lastBurnTick) {
-      this.playerPath = predict(s);
-      // Avoid painting over the same closed loop until its dashes look solid.
-      const first = this.playerPath[0],
-        afterOrbit = this.playerPath[samplesPerOrbit];
-      if (
-        afterOrbit &&
-        afterOrbit.every((v, i) => Math.abs(v - first[i]) < 1e-6)
-      )
-        this.playerPath.length = samplesPerOrbit + 1;
-      else if (this.playerPath.length > playerForecastPoints)
-        this.playerPath.length = playerForecastPoints;
-      this.burn = s.lastBurnTick;
-    }
+    const playerPath = predict(s, forecastSteps);
+    // Trace a closed orbit only once so overlapping dashes don't look solid.
+    const afterOrbit = playerPath[samplesPerOrbit];
+    if (afterOrbit?.every((v, i) => Math.abs(v - playerPath[0][i]) < 1e-6))
+      playerPath.length = samplesPerOrbit + 1;
     if (this.evasion !== s.evasionTick) {
       this.targetPath = targetTrack(s);
       this.evasion = s.evasionTick;
@@ -82,7 +71,7 @@ export class FlightPlot {
       ...motion,
       limit,
       center: this.center,
-      playerPath: this.playerPath,
+      playerPath,
       targetPath: this.targetPath,
     };
   }
