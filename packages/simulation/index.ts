@@ -274,18 +274,16 @@ export function targetTrack(s: State) {
       )
     : [];
 }
-/** Fixed world forecast starting at the last effective input. */
-export function predict(s: State) {
+/** Forecast the next stretch of the player's current world orbit. */
+export function predict(s: State, maxSteps = Infinity) {
   if (!s.lastBurnTick) return [];
   const { player, velocity } = mapMotion(s);
-  // A frame can cover multiple ticks. Anchor at the last actual burn,
-  // including taps that ended between rendered frames.
-  const [p, v, frame] = propagator((s.lastBurnTick - s.tick) * dt)(
+  return traceOrbit(
     player,
     velocity,
     s.frame,
+    Math.min(maxSteps, remainingSamples(s.tick)),
   );
-  return traceOrbit(p, v, frame, remainingSamples(s.lastBurnTick));
 }
 
 const d = Math.SQRT1_2;

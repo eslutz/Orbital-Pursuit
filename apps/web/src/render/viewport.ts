@@ -494,14 +494,15 @@ function faceDisplay(
   bounds: LabelBox,
 ) {
   const start = cross ? 4 : 0;
-  const arcRadius = r * 0.68;
-  const labelSize = Math.max(10, Math.min(font, r * 0.24));
+  const arcRadius = r * 0.48;
+  const labelSize = Math.max(10, Math.min(font, r * 0.21));
   const thickness = Math.min(2.7, r * 0.12);
   c.font = mapFont(labelSize);
   // Reserve space for a full score so changes to the text never move it.
   const width = c.measureText(accessible ? "×+000" : "+000").width + 5;
   const height = labelSize + 5;
   for (const face of scan.faces.slice(start, start + 4)) {
+    if (!face.points) continue;
     const angle = -Math.atan2(face.normal[cross ? 2 : 1], face.normal[0]);
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
@@ -510,11 +511,12 @@ function faceDisplay(
       ? { green: "✓", yellow: "~", red: "x" }[face.quality]
       : "";
     const label = symbol + (face.gain ? "+" + face.gain : "0");
-    ring(c, 0, 0, arcRadius, color, thickness, angle - 0.64, angle + 0.64);
+    ring(c, 0, 0, arcRadius, color, thickness, angle - 0.73, angle + 0.73);
     const maxX = (bounds.width - width) / 2;
     const maxY = (bounds.height - height) / 2;
-    const labelRadius =
-      r + 3 + (Math.abs(dx) * width + Math.abs(dy) * height) / 2;
+    // Keep the live value just beyond its arc, clear of the satellite.
+    const half = (Math.abs(dx) * width + Math.abs(dy) * height) / 2;
+    const labelRadius = Math.max(r * 0.7, (r < 32 ? r : arcRadius) + half + 2);
     const x = clamp(dx * labelRadius, bounds.x - maxX, bounds.x + maxX);
     const y = clamp(dy * labelRadius, bounds.y - maxY, bounds.y + maxY);
     occupied.push({ x, y, width, height });
@@ -537,10 +539,12 @@ function orbitPath(
     if (!i) c.moveTo(x, y);
     else c.lineTo(x, y);
   });
-  c.setLineDash(target ? (small ? [4, 3] : [8, 5]) : small ? [2, 4] : [4, 6]);
+  c.setLineDash(
+    target ? (small ? [4, 3] : [8, 5]) : small ? [1.5, 3] : [2.5, 4],
+  );
   c.lineCap = "round";
-  c.lineWidth = small ? 1.4 : 1.7;
-  c.strokeStyle = target ? "#ff93bcec" : "#71dcf9dc";
+  c.lineWidth = small ? 1 : 1.3;
+  c.strokeStyle = target ? "#ff93bcec" : "#85e6ffc4";
   c.stroke();
   c.restore();
 }
@@ -554,8 +558,7 @@ function sphere(c: Pen, r: number) {
   ring(c, 0, 0, r, "#ff91a8", 1.2);
 }
 
-// Draw in target-local pixels, but project both fixed world tracks from the
-// same chart origin. Translating the canvas back keeps every dash stationary.
+// Project both paths from a common chart origin in target-local pixels.
 function projection(view: Viewport["view"], plot: Plot, w: number, h: number) {
   const perspective = view === "perspective";
   const shortSide = Math.min(w, h);
@@ -724,7 +727,7 @@ export function drawMap(
       }
     }
     c.translate(tx, ty);
-    if (r >= 70) ring(c, 0, 0, r * 0.6, "#79dfff25", 1);
+
     // In cross-track projection the sun reverses at each in-track extremum.
     sunBeam(
       c,
@@ -742,7 +745,29 @@ export function drawMap(
   orbitPath(c, plot.playerPath, project, small);
   orbitPath(c, plot.targetPath, project, small, true);
   trackingLine(c, player, flashAge);
-  sphere(c, deck);
+  if (view === "perspective") sphere(c, deck);
+  else {
+    disc(c, 0, 0, deck, "#fb537417");
+    ring(c, 0, 0, deck, "#ff91a8", 1.2);
+    if (deck >= 32 && view === "radial") {
+      const label = "HARD DECK · " + RULES.hardDeck + " KM";
+      c.save();
+      c.font = mapFont(clamp(deck * 0.17, 7, 10));
+      c.fillStyle = "#ffadc4";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      const step = c.measureText("M").width / deck;
+      c.rotate((-step * (label.length - 1)) / 2);
+      for (const letter of label) {
+        c.strokeStyle = "#10213c";
+        c.lineWidth = 2;
+        c.strokeText(letter, 0, -deck);
+        c.fillText(letter, 0, -deck);
+        c.rotate(step);
+      }
+      c.restore();
+    }
+  }
   if (view !== "perspective")
     faceDisplay(
       c,
@@ -754,7 +779,7 @@ export function drawMap(
       occupied,
       { x: -tx, y: -ty, width: w, height: h },
     );
-  satellite(c, 0, 0, false, Math.min(1, deck / 34));
+  satellite(c, 0, 0, false, Math.min(1, deck / 42));
   const [x, y] = player;
   // Bracket the player when both satellites overlap in one of the 3D projections.
   const psize = tiny ? 0.57 : small ? 0.73 : 1;
