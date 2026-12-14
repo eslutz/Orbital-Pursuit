@@ -494,81 +494,31 @@ function faceDisplay(
   bounds: LabelBox,
 ) {
   const start = cross ? 4 : 0;
-  const arcRadius = r * 0.88;
-  const labelSize = Math.max(
-    10,
-    Math.min(font, r * (accessible ? 0.19 : 0.24)),
-  );
+  const arcRadius = r * 0.68;
+  const labelSize = Math.max(10, Math.min(font, r * 0.24));
   const thickness = Math.min(2.7, r * 0.12);
   c.font = mapFont(labelSize);
-  const faces = scan.faces.slice(start, start + 4).map((f) => {
-    const angle = -Math.atan2(f.normal[cross ? 2 : 1], f.normal[0]);
+  // Reserve space for a full score so changes to the text never move it.
+  const width = c.measureText(accessible ? "×+000" : "+000").width + 5;
+  const height = labelSize + 5;
+  for (const face of scan.faces.slice(start, start + 4)) {
+    const angle = -Math.atan2(face.normal[cross ? 2 : 1], face.normal[0]);
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const color = colors[face.quality];
     const symbol = accessible
-      ? { green: "\u2713", yellow: "~", red: "x" }[f.quality]
+      ? { green: "✓", yellow: "~", red: "x" }[face.quality]
       : "";
-    const label = symbol + (f.gain ? "+" + f.gain : "0");
-    return {
-      angle,
-      dx: Math.cos(angle),
-      dy: Math.sin(angle),
-      color: colors[f.quality],
-      label,
-      width: c.measureText(label).width + 5,
-      height: labelSize + 5,
-    };
-  });
-  const insideRadius = r * 0.58;
-  const boxAt = (f: (typeof faces)[number], radius: number): LabelBox => ({
-    x: f.dx * radius,
-    y: f.dy * radius,
-    width: f.width,
-    height: f.height,
-  });
-  const inside = faces.map((f) => boxAt(f, insideRadius));
-  // Use one layout for all four faces; moving only the longest label makes it
-  // harder to associate the score with the right arc as the values change.
-  const useInside = inside.every(
-    (b, i) =>
-      Math.hypot(Math.abs(b.x) + b.width / 2, Math.abs(b.y) + b.height / 2) <=
-        r - 2 && !inside.slice(0, i).some((previous) => touches(previous, b)),
-  );
-  const outsideRadius = Math.max(
-    r + 5 + Math.max(...faces.map((f) => Math.hypot(f.width, f.height) / 2)),
-    Math.max(...faces.map((f) => Math.max(f.width, f.height))) * Math.SQRT1_2 +
-      2,
-  );
-  for (const f of faces) {
-    ring(
-      c,
-      0,
-      0,
-      arcRadius,
-      f.color,
-      thickness,
-      f.angle - 0.64,
-      f.angle + 0.64,
-    );
-    const box = boxAt(f, useInside ? insideRadius : outsideRadius);
-    if (!useInside) {
-      const dx = (bounds.width - box.width) / 2;
-      const dy = (bounds.height - box.height) / 2;
-      box.x = clamp(box.x, bounds.x - dx, bounds.x + dx);
-      box.y = clamp(box.y, bounds.y - dy, bounds.y + dy);
-      // End the leader just before the glyphs so it doesn't reduce contrast.
-      const length = Math.hypot(box.x, box.y);
-      const end = 1 - Math.hypot(box.width, box.height) / (2 * length);
-      if (end * length > arcRadius)
-        line(
-          c,
-          f.dx * arcRadius,
-          f.dy * arcRadius,
-          box.x * end,
-          box.y * end,
-          f.color + "8c",
-        );
-    }
-    occupied.push(box);
-    centerText(c, f.label, box.x, box.y, f.color, labelSize, true);
+    const label = symbol + (face.gain ? "+" + face.gain : "0");
+    ring(c, 0, 0, arcRadius, color, thickness, angle - 0.64, angle + 0.64);
+    const maxX = (bounds.width - width) / 2;
+    const maxY = (bounds.height - height) / 2;
+    const labelRadius =
+      r + 3 + (Math.abs(dx) * width + Math.abs(dy) * height) / 2;
+    const x = clamp(dx * labelRadius, bounds.x - maxX, bounds.x + maxX);
+    const y = clamp(dy * labelRadius, bounds.y - maxY, bounds.y + maxY);
+    occupied.push({ x, y, width, height });
+    centerText(c, label, x, y, color, labelSize, true);
   }
 }
 
@@ -608,12 +558,14 @@ function sphere(c: Pen, r: number) {
 // same chart origin. Translating the canvas back keeps every dash stationary.
 function projection(view: Viewport["view"], plot: Plot, w: number, h: number) {
   const perspective = view === "perspective";
-  const k =
-    Math.min(w, h) *
-    Math.min(
-      maxBand / RULES.maxRange,
-      (perspective ? 0.32 : 0.405) / plot.limit,
-    );
+  const shortSide = Math.min(w, h);
+  const k = perspective
+    ? shortSide * Math.min(maxBand / RULES.maxRange, 0.32 / plot.limit)
+    : Math.min(
+        (shortSide * 0.3) / RULES.maxRange,
+        (w * 0.46) / plot.limit,
+        (h * 0.8) / plot.limit,
+      );
   function screen(point: Vec): XY {
     const x = point[0] - plot.center[0],
       y = point[1] - plot.center[1],
