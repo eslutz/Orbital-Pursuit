@@ -86,7 +86,7 @@ jobs:
           test ! -e dist/web/audio-review.html
           if find dist/web -iname 'img_41*' -o -iname '*.mp4' | grep -q .; then exit 1; fi
           tar -czf game.tar.gz -C dist web api
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: game-${{ github.sha }}
           path: game.tar.gz
