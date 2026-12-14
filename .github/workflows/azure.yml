@@ -47,7 +47,7 @@ jobs:
       SQL_SERVER: ${{ vars.SQL_SERVER }}
       SQL_DATABASE: ${{ vars.SQL_DATABASE }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -96,7 +96,7 @@ jobs:
             target=$(az deployment sub create "${args[@]}" --query properties.outputs.appHost.value -o tsv)
             echo "Cloudflare DNS only: $PUBLIC_HOST CNAME $target" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.operation == 'release'
         with:
           name: game-${{ github.sha }}
