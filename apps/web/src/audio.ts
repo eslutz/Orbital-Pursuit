@@ -43,7 +43,7 @@ export function play(key: string, loop = false) {
   } else
     gain.gain.value =
       ((prefs.master * prefs.effects) / 10000) *
-      (key === "shutter" ? 0.65 : 0.4);
+      (key === "shutter" ? 0.423 : 0.4);
   src.start();
 }
 function toggle(key: string, on: boolean, level: number) {
@@ -64,7 +64,8 @@ function toggle(key: string, on: boolean, level: number) {
   }
 }
 export function sound(flying: boolean, burning: boolean) {
-  toggle("orbital-drift", flying && !prefs.mute, prefs.music * 0.55);
+  // Match the reviewed music and shutter balance at default volumes (25 and 65).
+  toggle("orbital-drift", flying && !prefs.mute, prefs.music * 1.1);
   toggle("thruster-loop", burning && !prefs.mute, prefs.effects * 0.72);
 }
 document.addEventListener("visibilitychange", () => {
