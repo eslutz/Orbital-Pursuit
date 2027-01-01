@@ -23,7 +23,7 @@
   "dependencies": {
     "@azure/functions": "^4.17.1",
     "@fastify/cookie": "^11",
-    "@fastify/rate-limit": "^10",
+    "@fastify/rate-limit": "^11",
     "@fastify/static": "^11.0.0",
     "@simplewebauthn/server": "^14",
     "fastify": "^5",
